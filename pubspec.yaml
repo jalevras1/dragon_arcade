@@ -1,9 +1,9 @@
 name: dragon_lunaryvell
 description: DRAGON LUNARYVELL playable vertical-slice scaffold.
 publish_to: none
-version: 0.1.0+1
+version: 0.1.0+35
 environment:
-  sdk: '>=3.0.0 <4.0.0'
+  sdk: '>=3.3.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
@@ -15,6 +15,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/images/branding/
     - assets/images/projectiles/player/
     - assets/images/projectiles/enemy/
     - assets/images/dragons/astralis/flight/
@@ -29,3 +30,37 @@ flutter:
     - assets/images/run32/dragons/nyxariel/flight/
     - assets/images/run32/dragons/solarion/flight/
     - assets/images/run32/dragons/aquaryth/flight/
+    - assets/images/run38/dragons/tempestryx/flight/
+    - assets/images/run38/dragons/ignivar/flight/
+    - assets/images/run38/dragons/nyxariel/flight/
+    - assets/images/run38/dragons/solarion/flight/
+    - assets/images/run38/dragons/aquaryth/flight/
+    - assets/images/run38/backgrounds/
+    - assets/images/run38/enemies/goblin_sky_raider/
+    - assets/images/run38/enemies/harpy/
+    - assets/images/run38/enemies/shadow_wyvern/
+    - assets/images/run41/bosses/
+    - assets/images/run41/backgrounds/
+    - assets/images/run42/dragons/tempestryx/flight/
+    - assets/images/run42/dragons/ignivar/flight/
+    - assets/images/run42/dragons/nyxariel/flight/
+    - assets/images/run42/dragons/solarion/flight/
+    - assets/images/run42/dragons/aquaryth/flight/
+    - assets/images/run43/enemies/crystal_gargoyle/
+    - assets/images/run43/enemies/ember_manticore/
+    - assets/images/run43/enemies/void_moth/
+    - assets/images/run43/projectiles/player/astralis/
+    - assets/images/run43/projectiles/player/temperstryx/
+    - assets/images/run43/projectiles/player/ignivar/
+    - assets/images/run43/projectiles/player/nyxariel/
+    - assets/images/run43/projectiles/player/solarion/
+    - assets/images/run43/projectiles/player/aquaryth/
+    - assets/images/run43/projectiles/enemy/astralis/
+    - assets/images/run43/projectiles/enemy/temperstryx/
+    - assets/images/run43/projectiles/enemy/ignivar/
+    - assets/images/run43/projectiles/enemy/nyxariel/
+    - assets/images/run43/projectiles/enemy/solarion/
+    - assets/images/run43/projectiles/enemy/aquaryth/
+    - assets/images/run47/pickups/
+    - assets/images/run47/story/
+    - assets/audio/run47/

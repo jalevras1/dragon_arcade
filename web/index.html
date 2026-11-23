@@ -18,7 +18,9 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="DRAGON LUNARYVELL — a 2D dragon arcade adventure.">
+  <meta name="theme-color" content="#050817">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
   <!--
     Uncomment the tag below to lay the app out underneath the parts of the
@@ -35,16 +37,27 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="dragon_arcade">
+  <meta name="apple-mobile-web-app-title" content="DRAGON LUNARYVELL">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
-  <title>dragon_arcade</title>
+  <title>DRAGON LUNARYVELL</title>
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
+  <div id="lunaryvell-boot" role="status" aria-live="polite" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;background:radial-gradient(circle at 50% 40%,#263E78 0%,#101A35 55%,#050817 100%);color:#FFD77A;font:700 21px system-ui;letter-spacing:2px;text-align:center;z-index:99999">
+    <img src="icons/Icon-192.png" alt="" width="112" height="112" style="border-radius:25px">
+    DRAGON LUNARYVELL
+    <span style="color:#8EC8FF;font:400 11px system-ui;letter-spacing:2px">OPENING THE SKY…</span>
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var boot = document.getElementById('lunaryvell-boot');
+      if (boot) boot.remove();
+    }, {once:true});
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
