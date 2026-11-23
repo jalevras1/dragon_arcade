@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -38,7 +38,7 @@ jobs:
       - name: Build release web game
         run: flutter build web --release
       - name: Upload browser game
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dragon-web
           path: build/web/
@@ -53,9 +53,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -70,7 +70,7 @@ jobs:
       - name: Build installable debug APK
         run: flutter build apk --debug
       - name: Upload Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dragon-android-debug
           path: build/app/outputs/flutter-apk/app-debug.apk
