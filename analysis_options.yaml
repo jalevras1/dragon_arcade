@@ -3,6 +3,9 @@ analyzer:
     - build/**
     - android/**
     - web/**
+    # Archived installation copies are not the executable game.
+    - run*_payload/**
+    - DRAGON_LUNARYVELL_Run32_Gameplay_Animations/**
 include: package:flutter_lints/flutter.yaml
 linter:
   rules:
