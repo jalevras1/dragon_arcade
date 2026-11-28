@@ -229,6 +229,7 @@ class DragonLunaryvellGame extends FlameGame {
   double _bossChargeRemaining = 0;
   double _bossChargeDuration = 0;
   double _bossHitPulse = 0;
+  double _bossShieldFractureRemaining = 0;
   double _bossPhasePulse = 0;
   int _bossVolleys = 0;
   double _bossIntroRemaining = 0;
@@ -706,6 +707,8 @@ class DragonLunaryvellGame extends FlameGame {
     }
     _projectileImpacts.removeWhere((impact) => impact.age >= impact.duration);
     _bossHitPulse = math.max(0.0, _bossHitPulse - step * 2.6).toDouble();
+    _bossShieldFractureRemaining =
+        math.max(0.0, _bossShieldFractureRemaining - step).toDouble();
     _bossPhasePulse = math.max(0.0, _bossPhasePulse - step * 1.2).toDouble();
     _bossIntroRemaining = math.max(0.0, _bossIntroRemaining - step).toDouble();
     _bossVictoryRemaining = math.max(0.0, _bossVictoryRemaining - step).toDouble();
@@ -921,8 +924,9 @@ class DragonLunaryvellGame extends FlameGame {
     }
 
     if (_boss case final boss?) {
-      boss.y = math.min(size.y * .23, boss.y + boss.speed * step).toDouble();
-      _bossFlightClock += step * (1 + _bossPhase.index * .08);
+      final flightStep = BossEncounterRules.flightDelta(step, _bossChargeRemaining);
+      boss.y = math.min(size.y * .23, boss.y + boss.speed * flightStep).toDouble();
+      _bossFlightClock += flightStep * (1 + _bossPhase.index * .08);
       boss.x = (size.x / 2 + BossEncounterRules.horizontalOffset(
               _wave, _bossFlightClock, size.x))
           .clamp(boss.radius + 24, size.x - boss.radius - 24).toDouble();
@@ -950,7 +954,9 @@ class DragonLunaryvellGame extends FlameGame {
           _bossChargeRemaining = math.max(0.0,
               _bossChargeRemaining - step).toDouble();
           if (_bossChargeRemaining == 0) _releaseBossVolley(boss);
-        } else {
+        } else if (BossEncounterRules.mayStartCharge(
+            introRemaining: _bossIntroRemaining,
+            phasePulse: _bossPhasePulse, bossY: boss.y)) {
           _bossAttackClock += step;
           if (_bossAttackClock >=
                   BossEncounterRules.attackInterval(_wave, _bossPhase) &&
@@ -989,7 +995,7 @@ class DragonLunaryvellGame extends FlameGame {
       y: instant ? size.y * .23 : -60,
       hp: 20 + _wave * 4,
       shield: BossEncounterRules.shieldForWave(_wave),
-      radius: 34,
+      radius: BossEncounterRules.bossRadius,
       speed: 48,
       boss: true,
     );
@@ -997,6 +1003,7 @@ class DragonLunaryvellGame extends FlameGame {
     _bossFlightClock = 0;
     _bossPhasePulse = .8;
     _bossHitPulse = 0;
+    _bossShieldFractureRemaining = 0;
     _bossAttackClock = 0;
     _bossChargeRemaining = 0;
     _bossChargeDuration = 0;
@@ -1280,11 +1287,15 @@ class DragonLunaryvellGame extends FlameGame {
     if (!isBoss && !_foes.contains(foe)) return;
     var remaining = amount;
     if (foe.shield > 0) {
+      final beforeShield = foe.shield;
       final absorbed = math.min(foe.shield, remaining);
       foe.shield = math.max(0.0, foe.shield - absorbed).toDouble();
       foe.shieldHitRemaining = .24;
       foe.shieldRecoverClock = 0;
       remaining -= absorbed;
+      if (isBoss && BossEncounterRules.shieldJustBroke(beforeShield, foe.shield)) {
+        _bossShieldFractureRemaining = BossEncounterRules.shieldFractureSeconds;
+      }
       _addProjectileImpact(Offset(foe.x, foe.y),
           isBoss ? BossEncounterFx.hue(_wave) : _shieldTint(foe.typeIndex));
     }
@@ -1597,6 +1608,7 @@ class DragonLunaryvellGame extends FlameGame {
     _bossChargeRemaining = 0;
     _bossChargeDuration = 0;
     _bossHitPulse = 0;
+    _bossShieldFractureRemaining = 0;
     _bossPhasePulse = 0;
     _bossVolleys = 0;
     _bossPhase = BossCombatPhase.guarded;
@@ -2057,6 +2069,11 @@ class DragonLunaryvellGame extends FlameGame {
         canvas.drawCircle(Offset(boss.x, boss.y), boss.radius + 8,
             Paint()..color = const Color(0xFFFF5577).withValues(alpha: .18));
         canvas.drawCircle(Offset(boss.x, boss.y), boss.radius, red);
+      }
+      if (_bossShieldFractureRemaining > 0) {
+        BossEncounterFx.drawShieldFracture(canvas, Offset(boss.x, boss.y),
+            wave: _wave, progress: 1 - _bossShieldFractureRemaining /
+                BossEncounterRules.shieldFractureSeconds);
       }
       BossEncounterFx.drawStatus(canvas,
           battlefieldWidth: size.x,

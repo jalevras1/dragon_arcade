@@ -255,25 +255,26 @@ class BossEncounterFx {
     if (shots.isEmpty) return;
     final tint = hue(wave);
     final reveal = chargeProgress.clamp(0.0, 1.0).toDouble();
-    final pulse = (.58 + .19 * math.sin(seconds * 17)) * reveal;
-    final origin = Offset(bossCenter.dx, bossCenter.dy + 37);
+    final pulse = .38 + .56 * reveal;
+    final origin = Offset(bossCenter.dx,
+        bossCenter.dy + BossEncounterRules.bossRadius);
     for (final shot in shots) {
       final vx = shot.vx;
       final vy = shot.vy;
       final length = math.max(1.0, math.sqrt(vx * vx + vy * vy));
       final from = Offset(origin.dx + shot.sourceDx, origin.dy);
-      final travel = 72 + reveal * 82;
+      final travel = 120 + reveal * 110;
       final to = Offset(from.dx + vx / length * travel,
           from.dy + vy / length * travel);
       canvas.drawLine(
           from,
           to,
           Paint()
-            ..color = tint.withValues(alpha: pulse * .21)
+            ..color = tint.withValues(alpha: pulse * .26)
             ..strokeWidth = 5.6
             ..strokeCap = StrokeCap.round);
       canvas.drawLine(from, to,
-          Paint()..color = const Color(0xFFFFF0CD).withValues(alpha: pulse * .62)
+          Paint()..color = const Color(0xFFFFF0CD).withValues(alpha: pulse * .78)
             ..strokeWidth = 1.1..strokeCap = StrokeCap.round);
       canvas.drawCircle(to, 2.2,
           Paint()..color = tint.withValues(alpha: pulse * .75));
@@ -291,6 +292,33 @@ class BossEncounterFx {
           ..strokeWidth = 1.7);
     canvas.drawCircle(origin, 3.5 + reveal * 2,
         Paint()..color = Colors.white.withValues(alpha: .60 * reveal));
+  }
+
+  /// Local, bounded 2D crystal fragments signal that the overshield is gone.
+  /// No collision, screen shake, particles or full-screen flash are added.
+  static void drawShieldFracture(Canvas canvas, Offset center, {
+    required int wave, required double progress,
+  }) {
+    final t = progress.clamp(0.0, 1.0).toDouble();
+    final fade = 1 - t;
+    final color = hue(wave);
+    for (var i = 0; i < 12; i++) {
+      final angle = i * math.pi / 6 + (i.isEven ? .14 : -.14) * t;
+      final r = 48 + t * (22 + (i % 3) * 8);
+      final radial = Offset(math.cos(angle), math.sin(angle));
+      final tangent = Offset(-radial.dy, radial.dx);
+      final p = center + radial * r;
+      final shard = Path()
+        ..moveTo(p.dx + radial.dx * 8, p.dy + radial.dy * 8)
+        ..lineTo(p.dx + tangent.dx * 3, p.dy + tangent.dy * 3)
+        ..lineTo(p.dx - radial.dx * 5, p.dy - radial.dy * 5)
+        ..lineTo(p.dx - tangent.dx * 3, p.dy - tangent.dy * 3)
+        ..close();
+      canvas.drawPath(shard, Paint()..color = color.withValues(alpha: fade * .68));
+      canvas.drawPath(shard, Paint()
+        ..color = const Color(0xFFFFF3D4).withValues(alpha: fade * .76)
+        ..style = PaintingStyle.stroke..strokeWidth = 1.1);
+    }
   }
 
   /// A small reusable ceremonial title card: entry, phase transition, reward.

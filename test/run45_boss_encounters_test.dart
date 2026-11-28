@@ -85,6 +85,34 @@ void main() {
     }
   });
 
+  test('boss windup locks flight and does not overlap cinematic callouts', () {
+    expect(BossEncounterRules.flightDelta(.016, .4), 0);
+    expect(BossEncounterRules.flightDelta(.016, 0), .016);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: .1, phasePulse: 0, bossY: 150), isFalse);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: 0, phasePulse: .26, bossY: 150), isFalse);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: 0, phasePulse: 0, bossY: -1), isFalse);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: 0, phasePulse: .25, bossY: 150), isTrue);
+  });
+
+  test('shield fracture is triggered exactly at depletion', () {
+    expect(BossEncounterRules.shieldJustBroke(3, 1), isFalse);
+    expect(BossEncounterRules.shieldJustBroke(1, 0), isTrue);
+    expect(BossEncounterRules.shieldJustBroke(0, 0), isFalse);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final wave in waves) {
+      for (final progress in <double>[-1, 0, .5, 1, 2]) {
+        BossEncounterFx.drawShieldFracture(canvas, const Offset(180, 150),
+            wave: wave, progress: progress);
+      }
+    }
+    recorder.endRecording().dispose();
+  });
+
   test('boss aura, health/shield HUD and warnings paint without layers', () {
     final recorder = PictureRecorder();
     final canvas = Canvas(recorder);

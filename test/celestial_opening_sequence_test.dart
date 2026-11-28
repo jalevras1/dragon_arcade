@@ -29,7 +29,12 @@ void main() {
       ),
     ));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2600));
+    // AnimationController starts on the first ticker frame. Verify it does
+    // not dismiss early, then permit one display frame at its deadline.
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(finished, 0);
+    await tester.pump(const Duration(milliseconds: 120));
     expect(finished, 1);
   });
 
