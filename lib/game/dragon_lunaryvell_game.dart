@@ -5,6 +5,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'dragon_profile.dart';
 import 'special_ability_rules.dart';
+import 'special_ability_fx.dart';
 import 'campaign_story.dart';
 import 'dragon_flight_cycle.dart';
 import 'premium_projectile_fx.dart';
@@ -1208,6 +1209,7 @@ class DragonLunaryvellGame extends FlameGame {
     _specialClock = _specialInitialClock;
     _activeSpecialId = dragon.id;
     _specialOrigin = Offset(_playerX, _playerY);
+    Run47Audio.instance.cue(SpecialAbilityFx.cueFor(dragon.id));
     final targets = _closestEnemies(_specialOrigin, rule.targetCount);
     switch (dragon.id) {
       case 'astralis':
@@ -2307,6 +2309,11 @@ class DragonLunaryvellGame extends FlameGame {
               ..style = PaintingStyle.stroke..strokeWidth = 2.2);
         canvas.drawCircle(mark.position, 7,
             Paint()..color = const Color(0xAAFFF1B5));
+      }
+      if (_specialClock > 0) {
+        final progress = 1 - _specialClock / _specialInitialClock;
+        SpecialAbilityFx.drawCast(canvas, _specialOrigin, _activeSpecialId,
+            progress);
       }
       if (_specialClock > 0 && _activeSpecialId == 'astralis') {
         final progress = 1 - _specialClock / _specialInitialClock;
