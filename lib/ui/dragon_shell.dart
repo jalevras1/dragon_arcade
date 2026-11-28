@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
+import 'celestial_opening_sequence.dart';
 
 import '../game/dragon_lunaryvell_game.dart';
 import '../game/dragon_profile.dart';
@@ -31,6 +32,7 @@ class _DragonShellState extends State<DragonShell> {
   bool _playing = false;
   bool _campaign = false;
   int _session = 0;
+  bool _opening = true;
 
   void _beginArcade() => setState(() {
     _campaign = false;
@@ -78,7 +80,13 @@ class _DragonShellState extends State<DragonShell> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
-          child: _playing
+          child: _opening && !_playing
+              ? CelestialOpeningSequence(
+                  onFinished: () {
+                    if (mounted) setState(() => _opening = false);
+                  },
+                )
+              : _playing
               ? _GameScreen(
                   key: ValueKey(_session),
                   dragon: _selected,
@@ -200,6 +208,15 @@ class _TitleScreen extends StatelessWidget {
                                 'Created for portrait touch-screen play.'),
                             label: 'ABOUT THE GAME',
                           ),
+                          if (_enableTestTools)
+                            _CelestialMenuButton(
+                              label: 'DEV · QUICK TESTS',
+                              icon: Icons.science_outlined,
+                              tone: _MenuTone.quiet,
+                              height: 44,
+                              onPressed: () => _titleDeveloperPanel(
+                                context, onPlay: onPlay),
+                            ),
                         ],
                       ),
                     ),
@@ -1400,7 +1417,82 @@ void _info(BuildContext context, String title, String message) {
   );
 }
 
-enum _DevDestination { title, arcade, campaign, dragons, howToPlay, about }
+enum _TitleDevAction { opening, flight }
+
+/// A repeatable preview route that does not recreate the DragonShell or its
+/// running Flame game. The normal startup reveal uses this same widget.
+Future<void> _showOpeningPreview(BuildContext context) {
+  if (!_enableTestTools) return Future<void>.value();
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: const Color(0xFF050817),
+    transitionDuration: Duration.zero,
+    pageBuilder: (previewContext, _, __) => CelestialOpeningSequence(
+      onFinished: () {
+        if (previewContext.mounted) Navigator.of(previewContext).pop();
+      },
+    ),
+  );
+}
+
+/// Title-screen entry point for smoke tests without restarting the web app.
+/// In-flight controls continue to live in the existing DEV hub.
+Future<void> _titleDeveloperPanel(BuildContext context, {
+  required VoidCallback onPlay,
+}) async {
+  if (!_enableTestTools) return;
+  final action = await showModalBottomSheet<_TitleDevAction>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: const Color(0xFF0D1932),
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('LUNARYVELL · QUICK TESTS',
+              style: TextStyle(color: _gold, fontSize: 17,
+                  fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          const Text('Replay the opening or enter the existing in-flight DEV '
+              'hub for waves, bosses, enemies, dragon powers and effects.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 12),
+          ListTile(
+            leading: const Icon(Icons.movie_outlined, color: _gold),
+            title: const Text('PREVIEW OPENING',
+                style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Return here without restarting',
+                style: TextStyle(color: Colors.white60)),
+            onTap: () => Navigator.pop(sheetContext, _TitleDevAction.opening),
+          ),
+          ListTile(
+            leading: const Icon(Icons.tune, color: _blue),
+            title: const Text('ENTER FLIGHT TEST HUB',
+                style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Jump directly to any wave or boss',
+                style: TextStyle(color: Colors.white60)),
+            onTap: () => Navigator.pop(sheetContext, _TitleDevAction.flight),
+          ),
+        ]),
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  switch (action) {
+    case _TitleDevAction.opening:
+      await _showOpeningPreview(context);
+      return;
+    case _TitleDevAction.flight:
+      onPlay();
+      return;
+    case null:
+      return;
+  }
+}
+
+enum _DevDestination { opening, title, arcade, campaign, dragons, howToPlay, about }
 
 /// Developer-only quick navigation and deterministic smoke tests. The sheet
 /// freezes combat but never changes the user's saved assets or game rules.
@@ -1504,6 +1596,8 @@ Future<void> _developerPanel(
                   section('GO TO ANY MENU',
                       'Leave this sheet and open the exact screen you need.'),
                   Wrap(spacing: 7, runSpacing: 5, children: [
+                    navButton(Icons.movie_outlined, 'REPLAY OPENING',
+                        _DevDestination.opening),
                     navButton(Icons.home_outlined, 'TITLE MENU',
                         _DevDestination.title),
                     navButton(Icons.play_arrow, 'ARCADE',
@@ -1638,6 +1732,16 @@ Future<void> _developerPanel(
   }
   if (!context.mounted) return;
   switch (destination) {
+    case _DevDestination.opening:
+      // Pause Flame only for the repeatable preview, then resume the exact
+      // same game session with its wave, health and boosts intact.
+      game.developerSetPanelOpen(true);
+      try {
+        await _showOpeningPreview(context);
+      } finally {
+        game.developerSetPanelOpen(false);
+      }
+      return;
     case _DevDestination.title:
       onMenu();
       return;
