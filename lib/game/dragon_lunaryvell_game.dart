@@ -9,6 +9,7 @@ import 'campaign_story.dart';
 import 'dragon_flight_cycle.dart';
 import 'premium_projectile_fx.dart';
 import 'enemy_archetypes.dart';
+import 'enemy_combat_fx.dart';
 import 'boss_encounter_rules.dart';
 import 'boss_encounter_fx.dart';
 import 'frame_pacing_meter.dart';
@@ -146,6 +147,8 @@ class _Foe {
   bool boss;
   int typeIndex;
   double fireClock = 0;
+  double attackCharge = 0;
+  double attackRelease = 0;
   double animationClock = 0;
   int animationFrame = 0;
 }
@@ -196,11 +199,12 @@ class _Pickup {
 }
 
 class _DefeatGlimmer {
-  _DefeatGlimmer(this.center, this.tint);
+  _DefeatGlimmer(this.center, this.tint, {this.enemyType});
   final Offset center;
   final Color tint;
+  final int? enemyType;
   double age = 0;
-  static const double duration = .26;
+  static const double duration = EnemyCombatFx.defeatSeconds;
 }
 
 class DragonLunaryvellGame extends FlameGame {
@@ -869,10 +873,15 @@ class DragonLunaryvellGame extends FlameGame {
             .clamp(foe.radius + 15, size.x - foe.radius - 15).toDouble();
       }
       foe.fireClock += step;
-      if (foe.fireClock >= archetype.attackIntervalAtWave(_wave) *
-              (enraged ? .75 : 1.0) &&
-          foe.y > 8 && foe.y < size.y * .72) {
+      foe.attackRelease = math.max(0.0, foe.attackRelease - step).toDouble();
+      final attackInterval = archetype.attackIntervalAtWave(_wave) *
+          (enraged ? .75 : 1.0);
+      final eligible = foe.y > 8 && foe.y < size.y * .72;
+      foe.attackCharge = EnemyCombatFx.chargeProgress(foe.fireClock,
+          attackInterval, eligible && _enemyBolts.length < 36);
+      if (foe.fireClock >= attackInterval && eligible) {
         foe.fireClock = 0;
+        foe.attackCharge = 0;
         _fireEnemyVolley(foe, archetype);
       }
     }
@@ -1139,6 +1148,7 @@ class DragonLunaryvellGame extends FlameGame {
     // All wave enemies share one bounded projectile system. Each species has
     // its own persistent volley signature and predictable difficulty ramp.
     if (_enemyBolts.length >= 36) return;
+    foe.attackRelease = EnemyCombatFx.releaseSeconds;
     final dx = _playerX - foe.x;
     final dy = _playerY - foe.y;
     final aim = math.atan2(dy, dx);
@@ -1374,7 +1384,7 @@ class DragonLunaryvellGame extends FlameGame {
           const [Color(0xFFC2A5DB), Color(0xFFAAE2E9),
             Color(0xFFBE91DC), Color(0xFF78F1E8),
             Color(0xFFFFAE77), Color(0xFFC7AAFF)]
-              [foe.typeIndex.clamp(0, 5).toInt()]));
+              [foe.typeIndex.clamp(0, 5).toInt()], enemyType: foe.typeIndex));
     }
     if (_pickups.length < Run47Relics.maxPickups &&
         (_defeatedThisWave % 6 == 0 || _random.nextDouble() < .13)) {
@@ -1924,6 +1934,10 @@ class DragonLunaryvellGame extends FlameGame {
           phase: _bossPhase, phasePulse: _bossPhasePulse);
     }
     for (final glimmer in _defeatGlimmers) {
+      if (glimmer.enemyType case final type?) {
+        EnemyCombatFx.drawDefeat(canvas, glimmer.center, type, glimmer.age);
+        continue;
+      }
       final fade = (1 - glimmer.age / _DefeatGlimmer.duration)
           .clamp(0.0, 1.0).toDouble();
       for (var i = 0; i < 4; i++) {
@@ -2004,6 +2018,7 @@ class DragonLunaryvellGame extends FlameGame {
       }
       PremiumProjectileFx.drawEnemyOverlay(
           canvas, center, travel, id, _fxTime);
+      EnemyCombatFx.drawHostileMarker(canvas, center, travel);
     }
     for (final foe in _foes) {
       if (foe.typeIndex >= 0 && foe.typeIndex < _enemyFrames.length &&
@@ -2048,6 +2063,9 @@ class DragonLunaryvellGame extends FlameGame {
               ..color = red.color.withValues(alpha: .18)
               ..style = PaintingStyle.stroke);
       }
+      EnemyCombatFx.drawAttack(canvas, Offset(foe.x, foe.y + foe.radius),
+          foe.typeIndex, foe.attackCharge,
+          foe.attackRelease / EnemyCombatFx.releaseSeconds);
       _drawEnemyStatus(canvas, foe);
     }
     if (_boss case final boss?) {
