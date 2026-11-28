@@ -236,6 +236,7 @@ class DragonLunaryvellGame extends FlameGame {
   double _bossVictoryRemaining = 0;
   bool _bossVictoryPending = false;
   Offset _bossVictoryLocation = Offset.zero;
+  ui.Image? _bossVictoryArt;
   BossCombatPhase _bossPhase = BossCombatPhase.guarded;
   List<BossShotVector> _bossPreparedShots = <BossShotVector>[];
   double _specialCooldown = 0;
@@ -720,6 +721,7 @@ class DragonLunaryvellGame extends FlameGame {
       _fxTime += step;
       if (_bossVictoryRemaining <= 0) {
         _bossVictoryPending = false;
+        _bossVictoryArt = null;
         _advanceWave();
       }
       return;
@@ -1034,6 +1036,7 @@ class DragonLunaryvellGame extends FlameGame {
   void _defeatBoss(_Foe boss) {
     final tint = BossEncounterFx.hue(_wave);
     _bossVictoryLocation = Offset(boss.x, boss.y);
+    _bossVictoryArt = _currentBossArt();
     // Compact dissolve: no frame-stalling screen flash and no lingering hitbox.
     for (final dx in <double>[-18, 0, 18]) {
       if (_defeatGlimmers.length >= 12) break;
@@ -1056,6 +1059,13 @@ class DragonLunaryvellGame extends FlameGame {
     _bossPreparedShots = <BossShotVector>[];
     _enemyBolts.clear();
     // Wave advancement happens after the non-interactive victory moment.
+  }
+
+  ui.Image? _currentBossArt() {
+    final flight = _chapterBossFrames[BossEncounterRules.chapterForWave(_wave)];
+    return flight.isNotEmpty
+        ? flight[(_fxTime / .1).floor() % flight.length]
+        : _run31BossImage;
   }
 
   void _advanceWave() {
@@ -1585,6 +1595,7 @@ class DragonLunaryvellGame extends FlameGame {
     _bossVictoryRemaining = 0;
     _bossVictoryPending = false;
     _bossVictoryLocation = Offset.zero;
+    _bossVictoryArt = null;
     _shieldRemaining = 0;
     _shieldCharges = 0;
     _shieldPulse = 0;
@@ -2049,11 +2060,7 @@ class DragonLunaryvellGame extends FlameGame {
               : 0,
           hitPulse: _bossHitPulse,
           phasePulse: _bossPhasePulse);
-      final bossChapter = ((_wave - 1) ~/ 5).clamp(0, 4).toInt();
-      final flight = _chapterBossFrames[bossChapter];
-      final ui.Image? bossArt = flight.isNotEmpty
-          ? flight[(_fxTime / .1).floor() % flight.length]
-          : _run31BossImage;
+      final bossArt = _currentBossArt();
       if (bossArt != null) {
         canvas.drawImageRect(
           bossArt,
@@ -2070,6 +2077,8 @@ class DragonLunaryvellGame extends FlameGame {
             Paint()..color = const Color(0xFFFF5577).withValues(alpha: .18));
         canvas.drawCircle(Offset(boss.x, boss.y), boss.radius, red);
       }
+      BossEncounterFx.drawDamageReaction(canvas, Offset(boss.x, boss.y),
+          wave: _wave, pulse: _bossHitPulse);
       if (_bossShieldFractureRemaining > 0) {
         BossEncounterFx.drawShieldFracture(canvas, Offset(boss.x, boss.y),
             wave: _wave, progress: 1 - _bossShieldFractureRemaining /
@@ -2156,9 +2165,21 @@ class DragonLunaryvellGame extends FlameGame {
           opacity: _relicAnnouncementRemaining.clamp(0.0, 1.0).toDouble());
     }
     if (_bossVictoryRemaining > 0) {
+      final progress = 1 - _bossVictoryRemaining / 1.8;
+      final opacity = BossEncounterFx.defeatSpriteOpacity(progress);
+      final defeatedArt = _bossVictoryArt;
+      if (defeatedArt != null && opacity > 0) {
+        canvas.drawImageRect(defeatedArt,
+            Rect.fromLTWH(0, 0, defeatedArt.width.toDouble(),
+                defeatedArt.height.toDouble()),
+            Rect.fromCenter(center: _bossVictoryLocation,
+                width: 126, height: 96),
+            Paint()..filterQuality = FilterQuality.medium
+              ..color = Colors.white.withValues(alpha: opacity));
+      }
       BossEncounterFx.drawVictory(canvas, _bossVictoryLocation,
           wave: _wave,
-          progress: 1 - _bossVictoryRemaining / 1.8);
+          progress: progress);
       BossEncounterFx.drawCallout(canvas,
           width: size.x, y: size.y * .31,
           name: 'GUARDIAN DEFEATED', subtitle: 'CITADEL ANCHOR SECURED',
