@@ -12,6 +12,7 @@ import 'premium_projectile_fx.dart';
 import 'enemy_archetypes.dart';
 import 'enemy_combat_fx.dart';
 import 'boss_encounter_rules.dart';
+import 'swept_collision.dart';
 import 'boss_encounter_fx.dart';
 import 'frame_pacing_meter.dart';
 import 'run47_relic_rules.dart';
@@ -107,8 +108,10 @@ class DragonHudState {
 
 class _Bolt {
   _Bolt(this.x, this.y, this.dragonId,
-      {this.vx = 0, this.piercesRemaining = 0});
+      {this.vx = 0, this.piercesRemaining = 0})
+      : previousX = x, previousY = y;
   double x, y;
+  double previousX, previousY;
   final double speed = 520;
   final double vx;
   int piercesRemaining;
@@ -133,12 +136,14 @@ class _Foe {
       this.boss = false,
       this.typeIndex = 0,
       this.spriteSize = 60,
-      this.shield = 0}) {
+      this.shield = 0})
+      : previousX = x, previousY = y {
     maxHealth = hp;
     maxShield = shield;
     homeX = x;
   }
   double x, y, hp, radius, speed, spriteSize;
+  double previousX, previousY;
   late final double maxHealth, maxShield, homeX;
   double shield;
   double patternClock = 0;
@@ -750,6 +755,8 @@ class DragonLunaryvellGame extends FlameGame {
           math.max(0.0, _playerInvulnerable - step).toDouble();
     }
 
+    final previousPlayerX = _playerX;
+    final previousPlayerY = _playerY;
     if (_touching) {
       // Close finger-following without instantaneous teleportation; keep the
       // haste pickup meaningfully faster while preserving smooth movement.
@@ -824,12 +831,15 @@ class DragonLunaryvellGame extends FlameGame {
     }
 
     for (final bolt in _bolts) {
+      bolt.previousX = bolt.x;
+      bolt.previousY = bolt.y;
       bolt.y -= bolt.speed * step;
       bolt.x += bolt.vx * step;
     }
-    _bolts.removeWhere((b) => b.y < -30 || b.x < -36 || b.x > size.x + 36);
 
     for (final foe in _foes) {
+      foe.previousX = foe.x;
+      foe.previousY = foe.y;
       final archetype = EnemyArchetypes.forType(foe.typeIndex);
       foe.patternClock += step;
       foe.shieldHitRemaining = math.max(
@@ -888,12 +898,18 @@ class DragonLunaryvellGame extends FlameGame {
     }
 
     for (final bolt in _bolts.toList()) {
-      for (final foe in _foes.toList()) {
+      final hits = <(_Foe, double)>[];
+      for (final foe in _foes) {
+        if (bolt.hitTargets.contains(foe)) continue;
+        final fraction = _dragonfireContact(bolt, foe);
+        if (fraction != null) hits.add((foe, fraction));
+      }
+      // Piercing and ordinary bolts resolve the nearest impact first.
+      hits.sort((a, b) => a.$2.compareTo(b.$2));
+      for (final (foe, fraction) in hits) {
         if (!_bolts.contains(bolt)) break;
-        if (!bolt.hitTargets.contains(foe) &&
-            _distance(bolt.x, bolt.y, foe.x, foe.y) < foe.radius + 5) {
-          _hitWithDragonfire(bolt, foe);
-        }
+        if (!_foes.contains(foe)) continue;
+        _hitWithDragonfire(bolt, foe, contactFraction: fraction);
       }
     }
 
@@ -907,24 +923,32 @@ class DragonLunaryvellGame extends FlameGame {
       }
     }
 
-    for (final shot in _enemyBolts) {
+    for (final shot in _enemyBolts.toList()) {
+      if (!_enemyBolts.contains(shot)) continue;
+      final oldX = shot.x;
+      final oldY = shot.y;
       shot.x += shot.vx * step * (_veilRemaining > 0 ? .62 : 1);
       shot.y += shot.vy * step * (_veilRemaining > 0 ? .62 : 1);
-    }
-    _enemyBolts.removeWhere(
-        (shot) => shot.y > size.y + 24 || shot.x < -24 || shot.x > size.x + 24);
-    for (final shot in _enemyBolts.toList()) {
-      if (_distance(_playerX, _playerY, shot.x, shot.y) < 17) {
+      final fraction = SweptCollision.firstContact(
+        oldX - previousPlayerX, oldY - previousPlayerY,
+        shot.x - _playerX, shot.y - _playerY, 17,
+      );
+      if (fraction != null) {
         final magicId = shot.typeIndex >= 0 &&
                 shot.typeIndex < _enemyMagicIds.length
             ? _enemyMagicIds[shot.typeIndex]
             : '';
-        _addProjectileImpact(Offset(shot.x, shot.y),
+        _addProjectileImpact(Offset(
+            oldX + (shot.x - oldX) * fraction,
+            oldY + (shot.y - oldY) * fraction),
             PremiumProjectileFx.colorFor(magicId), hostile: true);
         _enemyBolts.remove(shot);
         _damagePlayer();
       }
     }
+
+    _enemyBolts.removeWhere(
+        (shot) => shot.y > size.y + 24 || shot.x < -24 || shot.x > size.x + 24);
 
     if (!_developerShowcase && _spawnedThisWave >= quota &&
         _foes.isEmpty && _boss == null) {
@@ -936,6 +960,8 @@ class DragonLunaryvellGame extends FlameGame {
     }
 
     if (_boss case final boss?) {
+      boss.previousX = boss.x;
+      boss.previousY = boss.y;
       final flightStep = BossEncounterRules.flightDelta(step, _bossChargeRemaining);
       boss.y = math.min(size.y * .23, boss.y + boss.speed * flightStep).toDouble();
       _bossFlightClock += flightStep * (1 + _bossPhase.index * .08);
@@ -943,9 +969,11 @@ class DragonLunaryvellGame extends FlameGame {
               _wave, _bossFlightClock, size.x))
           .clamp(boss.radius + 24, size.x - boss.radius - 24).toDouble();
       for (final bolt in _bolts.toList()) {
-        if (!bolt.hitTargets.contains(boss) &&
-            _distance(bolt.x, bolt.y, boss.x, boss.y) < boss.radius + 5) {
-          _hitWithDragonfire(bolt, boss);
+        if (boss.hp <= 0) break;
+        if (bolt.hitTargets.contains(boss)) continue;
+        final fraction = _dragonfireContact(bolt, boss);
+        if (fraction != null) {
+          _hitWithDragonfire(bolt, boss, contactFraction: fraction);
         }
       }
       if (boss.hp <= 0) {
@@ -994,6 +1022,8 @@ class DragonLunaryvellGame extends FlameGame {
       }
     }
 
+    // Cull only after resolving all contacts along the travelled segment.
+    _bolts.removeWhere((b) => b.y < -30 || b.x < -36 || b.x > size.x + 36);
     _hudClock += step;
     if (_hudClock >= .12) {
       _hudClock = 0;
@@ -1329,10 +1359,19 @@ class DragonLunaryvellGame extends FlameGame {
     }
   }
 
-  void _hitWithDragonfire(_Bolt bolt, _Foe foe) {
+  double? _dragonfireContact(_Bolt bolt, _Foe foe) =>
+      SweptCollision.firstContact(
+        bolt.previousX - foe.previousX, bolt.previousY - foe.previousY,
+        bolt.x - foe.x, bolt.y - foe.y, foe.radius + 5,
+      );
+
+  void _hitWithDragonfire(_Bolt bolt, _Foe foe,
+      {required double contactFraction}) {
     if (bolt.hitTargets.contains(foe)) return;
     bolt.hitTargets.add(foe);
-    _addProjectileImpact(Offset(bolt.x, bolt.y),
+    _addProjectileImpact(Offset(
+        bolt.previousX + (bolt.x - bolt.previousX) * contactFraction,
+        bolt.previousY + (bolt.y - bolt.previousY) * contactFraction),
         PremiumProjectileFx.colorFor(bolt.dragonId));
     _damageTarget(foe,
         _critRemaining > 0 && _random.nextDouble() < .25 ? 2 : 1);
