@@ -1832,7 +1832,7 @@ class DragonLunaryvellGame extends FlameGame {
         campaignMode: campaignMode,
         campaignIntermission: _campaignIntermission,
         campaignComplete: _campaignComplete,
-        chapterTitle: currentChapter.title);
+        chapterTitle: Run47Story.chapterNames[currentChapter.number - 1]);
     if (force ||
         next.score != hud.value.score ||
         next.wave != hud.value.wave ||

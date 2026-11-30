@@ -27,6 +27,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('THE FALLING CITADELS'), findsOneWidget);
     expect(find.text('PROLOGUE · THE FALLING CITADELS'), findsOneWidget);
+    expect(find.text('0/5 ANCHORS'), findsOneWidget);
+    expect(find.text('MISSION 1/25 · THE LAST EVACUATION'), findsOneWidget);
     expect(find.text('SKIP SCENE'), findsOneWidget);
     expect(find.text('NEXT'), findsOneWidget);
     await tester.tap(find.byTooltip('Leave story'));

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'celestial_opening_sequence.dart';
+import 'campaign_progress_ribbon.dart';
 
 import '../game/dragon_lunaryvell_game.dart';
 import '../game/dragon_profile.dart';
@@ -233,9 +234,12 @@ class _TitleScreen extends StatelessWidget {
 /// play, optional phone/browser narration and an always-visible skip route.
 class _CinematicStoryScene extends StatefulWidget {
   const _CinematicStoryScene({super.key, required this.beats,
-      required this.onComplete, required this.onExit});
+      required this.onComplete, required this.onExit,
+      this.wave = 1, this.completed = false});
   final List<StoryBeat> beats;
   final VoidCallback onComplete, onExit;
+  final int wave;
+  final bool completed;
 
   @override
   State<_CinematicStoryScene> createState() => _CinematicStorySceneState();
@@ -439,6 +443,11 @@ class _CinematicStorySceneState extends State<_CinematicStoryScene> {
                     side: BorderSide(color: glow.withValues(alpha: .55))),
                   icon: const Icon(Icons.replay, size: 19)),
             ]),
+            if (MediaQuery.sizeOf(context).height >= 520) ...[
+              const SizedBox(height: 8),
+              CampaignProgressRibbon(progress: CampaignProgress(widget.wave,
+                  completed: widget.completed)),
+            ],
             // Strong, brief title. Gameplay begins from the existing skip
             // route; no unskippable lore or extra loading screen.
             if (beat.heading.startsWith('PROLOGUE'))
@@ -520,10 +529,11 @@ class _CinematicStorySceneState extends State<_CinematicStoryScene> {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.auto_awesome, size: 13, color: glow),
                       const SizedBox(width: 7),
-                      Text(beat.speaker.toUpperCase(),
+                      Flexible(child: Text(beat.speaker.toUpperCase(),
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Color(0xFFFFE5B8),
                           fontSize: 12.5, fontWeight: FontWeight.w900,
-                          letterSpacing: 1.65)),
+                          letterSpacing: 1.65))),
                     ]),
                   )),
                   const SizedBox(height: 12),
@@ -569,7 +579,8 @@ class _CinematicStorySceneState extends State<_CinematicStoryScene> {
                       },
                       icon: const Icon(Icons.arrow_forward, size: 17),
                       label: Text(_index == widget.beats.length - 1
-                          ? 'TAKE FLIGHT' : 'NEXT'),
+                          ? (widget.completed ? 'RETURN HOME' : 'TAKE FLIGHT')
+                          : 'NEXT'),
                       style: FilledButton.styleFrom(
                         foregroundColor: const Color(0xFF1B1630),
                         backgroundColor: _gold,
@@ -869,6 +880,7 @@ class _GameScreenState extends State<_GameScreen> {
                 }
                 return _CinematicStoryScene(
                   key: ValueKey('run47_${state.wave}_${state.campaignComplete}'),
+                  wave: state.wave, completed: state.campaignComplete,
                   beats: Run47Story.forWave(state.wave,
                       completed: state.campaignComplete),
                   onComplete: state.campaignComplete
