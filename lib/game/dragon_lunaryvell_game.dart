@@ -10,6 +10,7 @@ import 'campaign_story.dart';
 import 'dragon_flight_cycle.dart';
 import 'premium_projectile_fx.dart';
 import 'enemy_archetypes.dart';
+import 'enemy_formation_rules.dart';
 import 'enemy_combat_fx.dart';
 import 'boss_encounter_rules.dart';
 import 'swept_collision.dart';
@@ -136,6 +137,7 @@ class _Foe {
       this.boss = false,
       this.typeIndex = 0,
       this.spriteSize = 60,
+      this.formation,
       this.shield = 0})
       : previousX = x, previousY = y {
     maxHealth = hp;
@@ -146,6 +148,8 @@ class _Foe {
   double previousX, previousY;
   late final double maxHealth, maxShield, homeX;
   double shield;
+  final EnemyFormationSlot? formation;
+  double formationClock = 0;
   double patternClock = 0;
   double shieldHitRemaining = 0;
   double shieldRecoverClock = 0;
@@ -803,23 +807,25 @@ class DragonLunaryvellGame extends FlameGame {
     final quota = 7 + _wave * 2;
     final bossWave = _wave % 5 == 0;
     if (!_developerShowcase && _boss == null && _spawnedThisWave < quota) {
-      _spawnClock += step;
-      final interval = math.max(.32, .95 - _wave * .035);
-      if (_spawnClock >= interval) {
+      final interval = EnemyFormationRules.spawnInterval(_wave, _spawnedThisWave);
+      _spawnClock = math.min(interval, _spawnClock + step).toDouble();
+      if (_spawnClock >= interval &&
+          _foes.length < EnemyFormationRules.maxActiveEnemies) {
         _spawnClock = 0;
+        final formation = EnemyFormationRules.slot(_wave, _spawnedThisWave);
         _spawnedThisWave++;
-        // Three established enemies appear immediately. New premium families
-        // arrive gradually in waves 4 and 8, never all at once on wave one.
-        final available = _wave >= 8 ? 6 : _wave >= 4 ? 5 : 3;
-        final enemyType = _random.nextInt(available);
+        // A squad shares its species, speed and coordinated flight pattern.
+        // Different squads rotate through the unlocked enemy families.
+        final enemyType = formation.enemyType;
         final enemyRadius = _enemyRadii[enemyType];
         final archetype = EnemyArchetypes.forType(enemyType);
         final enemySpeed = (_enemySpeeds[enemyType] + _wave * 4) *
             archetype.speedFactor;
         final enemySize = _enemySpriteSizes[enemyType];
         _foes.add(_Foe(
-          x: 24 + _random.nextDouble() * math.max(1.0, size.x - 48).toDouble(),
+          x: formation.xAt(0, size.x, enemyRadius),
           y: -24,
+          formation: formation,
           hp: archetype.healthAtWave(_wave),
           shield: archetype.shieldAtWave(_wave),
           radius: enemyRadius,
@@ -867,21 +873,31 @@ class DragonLunaryvellGame extends FlameGame {
       }
       final enraged = archetype.ability == EnemyAbilityStyle.emberRage &&
           foe.hp < foe.maxHealth * .5;
-      foe.y += foe.speed * (_veilRemaining > 0 ? .78 : 1) *
-          archetype.verticalMultiplier(foe.patternClock) *
-          (enraged ? 1.24 : 1.0) *
+      final movementStep = step * (_veilRemaining > 0 ? .78 : 1.0) *
           (_spellZone?.kind == 'aquaryth' &&
                   _distance(foe.x, foe.y, _spellZone!.center.dx,
                           _spellZone!.center.dy) < _spellZone!.radius
               ? .44
-              : 1.0) * step;
-      // Each enemy owns a stable, species-specific flight signature.
-      // Developer gallery specimens remain in place for visual inspection.
+              : 1.0);
+      final formation = foe.formation;
+      foe.formationClock += movementStep;
+      foe.y += foe.speed *
+          archetype.verticalMultiplier(foe.formationClock) *
+          (enraged ? 1.24 : 1.0) *
+          (formation?.diveMultiplier(foe.formationClock) ?? 1.0) *
+          movementStep;
+      // Normal waves fly in squads; manual DEV specimens retain their
+      // original species motion and the static gallery remains unchanged.
       if (!_developerShowcase) {
-        final phase = foe.homeX * .021 + foe.typeIndex * 1.7;
-        foe.x = (foe.homeX + archetype.horizontalOffset(
-                foe.patternClock, phase))
-            .clamp(foe.radius + 15, size.x - foe.radius - 15).toDouble();
+        if (formation != null) {
+          foe.x = formation.xAt(foe.formationClock, size.x, foe.radius);
+        } else {
+          final phase = foe.homeX * .021 + foe.typeIndex * 1.7;
+          final margin = math.min(foe.radius + 15, size.x / 2);
+          foe.x = (foe.homeX + archetype.horizontalOffset(
+                  foe.formationClock, phase))
+              .clamp(margin, size.x - margin).toDouble();
+        }
       }
       foe.fireClock += step;
       foe.attackRelease = math.max(0.0, foe.attackRelease - step).toDouble();
@@ -1713,6 +1729,8 @@ class DragonLunaryvellGame extends FlameGame {
       '${_run43EnemyMagic.length}/6 enemy magics\n'
       'Run45 boss: ${_boss == null ? "NONE" : BossEncounterRules.nameForWave(_wave)} '
       '• ${BossEncounterRules.phaseName(_bossPhase)}\n'
+      'Formation ${EnemyFormationRules.slot(_wave, math.max(0, _spawnedThisWave - 1)).pattern.name}  •  '
+      '${_foes.length}/${EnemyFormationRules.maxActiveEnemies} active\n'
       'Run46 ${_framePacing.diagnosticLine}\n'
       'Assets ${_chapterBattlefieldArt.whereType<ui.Image>().length}/4 '
       'scenes  •  ${_chapterBossFrames.where((f) => f.length == 8).length}/5 bosses';
