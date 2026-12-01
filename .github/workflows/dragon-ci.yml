@@ -35,12 +35,23 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Run tests
         run: flutter test --reporter compact
+      - name: Test developer navigation
+        run: flutter test --dart-define=DL_DEV_TOOLS=true test/widget_test.dart --reporter compact
       - name: Build release web game
         run: flutter build web --release
       - name: Upload browser game
         uses: actions/upload-artifact@v7
         with:
           name: dragon-web
+          path: build/web/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Build developer web preview
+        run: flutter build web --release --dart-define=DL_DEV_TOOLS=true
+      - name: Upload developer browser game
+        uses: actions/upload-artifact@v7
+        with:
+          name: dragon-web-dev
           path: build/web/
           retention-days: 7
           if-no-files-found: error

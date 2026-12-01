@@ -5,11 +5,16 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'dragon_profile.dart';
 import 'special_ability_rules.dart';
+import 'special_ability_fx.dart';
 import 'campaign_story.dart';
 import 'dragon_flight_cycle.dart';
 import 'premium_projectile_fx.dart';
 import 'enemy_archetypes.dart';
+import 'enemy_formation_rules.dart';
+import 'combat_score.dart';
+import 'enemy_combat_fx.dart';
 import 'boss_encounter_rules.dart';
+import 'swept_collision.dart';
 import 'boss_encounter_fx.dart';
 import 'frame_pacing_meter.dart';
 import 'run47_relic_rules.dart';
@@ -20,6 +25,9 @@ import 'run47_audio.dart';
 class DragonHudState {
   const DragonHudState({
     this.score = 0,
+    this.comboMultiplier = 1,
+    this.bestCombo = 0,
+    this.perfectBonus = 0,
     this.wave = 1,
     this.health = 3,
     this.paused = false,
@@ -42,6 +50,7 @@ class DragonHudState {
     this.chapterTitle = '',
   });
   final int score;
+  final int comboMultiplier, bestCombo, perfectBonus;
   final int wave;
   final int health;
   final bool paused;
@@ -58,6 +67,9 @@ class DragonHudState {
 
   DragonHudState copyWith(
           {int? score,
+          int? comboMultiplier,
+          int? bestCombo,
+          int? perfectBonus,
           int? wave,
           int? health,
           bool? paused,
@@ -80,6 +92,9 @@ class DragonHudState {
           String? chapterTitle}) =>
       DragonHudState(
         score: score ?? this.score,
+        comboMultiplier: comboMultiplier ?? this.comboMultiplier,
+        bestCombo: bestCombo ?? this.bestCombo,
+        perfectBonus: perfectBonus ?? this.perfectBonus,
         wave: wave ?? this.wave,
         health: health ?? this.health,
         paused: paused ?? this.paused,
@@ -105,8 +120,10 @@ class DragonHudState {
 
 class _Bolt {
   _Bolt(this.x, this.y, this.dragonId,
-      {this.vx = 0, this.piercesRemaining = 0});
+      {this.vx = 0, this.piercesRemaining = 0})
+      : previousX = x, previousY = y;
   double x, y;
+  double previousX, previousY;
   final double speed = 520;
   final double vx;
   int piercesRemaining;
@@ -131,14 +148,19 @@ class _Foe {
       this.boss = false,
       this.typeIndex = 0,
       this.spriteSize = 60,
-      this.shield = 0}) {
+      this.formation,
+      this.shield = 0})
+      : previousX = x, previousY = y {
     maxHealth = hp;
     maxShield = shield;
     homeX = x;
   }
   double x, y, hp, radius, speed, spriteSize;
+  double previousX, previousY;
   late final double maxHealth, maxShield, homeX;
   double shield;
+  final EnemyFormationSlot? formation;
+  double formationClock = 0;
   double patternClock = 0;
   double shieldHitRemaining = 0;
   double shieldRecoverClock = 0;
@@ -146,6 +168,8 @@ class _Foe {
   bool boss;
   int typeIndex;
   double fireClock = 0;
+  double attackCharge = 0;
+  double attackRelease = 0;
   double animationClock = 0;
   int animationFrame = 0;
 }
@@ -196,11 +220,12 @@ class _Pickup {
 }
 
 class _DefeatGlimmer {
-  _DefeatGlimmer(this.center, this.tint);
+  _DefeatGlimmer(this.center, this.tint, {this.enemyType});
   final Offset center;
   final Color tint;
+  final int? enemyType;
   double age = 0;
-  static const double duration = .26;
+  static const double duration = EnemyCombatFx.defeatSeconds;
 }
 
 class DragonLunaryvellGame extends FlameGame {
@@ -229,12 +254,14 @@ class DragonLunaryvellGame extends FlameGame {
   double _bossChargeRemaining = 0;
   double _bossChargeDuration = 0;
   double _bossHitPulse = 0;
+  double _bossShieldFractureRemaining = 0;
   double _bossPhasePulse = 0;
   int _bossVolleys = 0;
   double _bossIntroRemaining = 0;
   double _bossVictoryRemaining = 0;
   bool _bossVictoryPending = false;
   Offset _bossVictoryLocation = Offset.zero;
+  ui.Image? _bossVictoryArt;
   BossCombatPhase _bossPhase = BossCombatPhase.guarded;
   List<BossShotVector> _bossPreparedShots = <BossShotVector>[];
   double _specialCooldown = 0;
@@ -268,7 +295,9 @@ class DragonLunaryvellGame extends FlameGame {
   double _shieldPulse = 0;
   int _shieldCharges = 0;
   int _spawnedThisWave = 0, _defeatedThisWave = 0;
-  int _score = 0, _wave = 1, _health = 3;
+  final CombatScore _combatScore = CombatScore();
+  int get _score => _combatScore.total;
+  int _wave = 1, _health = 3;
   bool _touching = false, _paused = false, _gameOver = false;
   // Developer-only testing state: no effect in normal player sessions.
   bool _developerPanelOpen = false;
@@ -684,6 +713,7 @@ class DragonLunaryvellGame extends FlameGame {
     _framePacing.sample(dt);
     if (_developerPanelOpen || _paused || _gameOver || size.x <= 0 || size.y <= 0) return;
     final step = dt.clamp(0.0, .05).toDouble();
+    _combatScore.tick(step);
     if (_chapterFadeRemaining > 0) {
       _chapterFadeRemaining =
           math.max(0.0, _chapterFadeRemaining - step).toDouble();
@@ -706,6 +736,8 @@ class DragonLunaryvellGame extends FlameGame {
     }
     _projectileImpacts.removeWhere((impact) => impact.age >= impact.duration);
     _bossHitPulse = math.max(0.0, _bossHitPulse - step * 2.6).toDouble();
+    _bossShieldFractureRemaining =
+        math.max(0.0, _bossShieldFractureRemaining - step).toDouble();
     _bossPhasePulse = math.max(0.0, _bossPhasePulse - step * 1.2).toDouble();
     _bossIntroRemaining = math.max(0.0, _bossIntroRemaining - step).toDouble();
     _bossVictoryRemaining = math.max(0.0, _bossVictoryRemaining - step).toDouble();
@@ -717,6 +749,7 @@ class DragonLunaryvellGame extends FlameGame {
       _fxTime += step;
       if (_bossVictoryRemaining <= 0) {
         _bossVictoryPending = false;
+        _bossVictoryArt = null;
         _advanceWave();
       }
       return;
@@ -740,6 +773,8 @@ class DragonLunaryvellGame extends FlameGame {
           math.max(0.0, _playerInvulnerable - step).toDouble();
     }
 
+    final previousPlayerX = _playerX;
+    final previousPlayerY = _playerY;
     if (_touching) {
       // Close finger-following without instantaneous teleportation; keep the
       // haste pickup meaningfully faster while preserving smooth movement.
@@ -786,23 +821,25 @@ class DragonLunaryvellGame extends FlameGame {
     final quota = 7 + _wave * 2;
     final bossWave = _wave % 5 == 0;
     if (!_developerShowcase && _boss == null && _spawnedThisWave < quota) {
-      _spawnClock += step;
-      final interval = math.max(.32, .95 - _wave * .035);
-      if (_spawnClock >= interval) {
+      final interval = EnemyFormationRules.spawnInterval(_wave, _spawnedThisWave);
+      _spawnClock = math.min(interval, _spawnClock + step).toDouble();
+      if (_spawnClock >= interval &&
+          _foes.length < EnemyFormationRules.maxActiveEnemies) {
         _spawnClock = 0;
+        final formation = EnemyFormationRules.slot(_wave, _spawnedThisWave);
         _spawnedThisWave++;
-        // Three established enemies appear immediately. New premium families
-        // arrive gradually in waves 4 and 8, never all at once on wave one.
-        final available = _wave >= 8 ? 6 : _wave >= 4 ? 5 : 3;
-        final enemyType = _random.nextInt(available);
+        // A squad shares its species, speed and coordinated flight pattern.
+        // Different squads rotate through the unlocked enemy families.
+        final enemyType = formation.enemyType;
         final enemyRadius = _enemyRadii[enemyType];
         final archetype = EnemyArchetypes.forType(enemyType);
         final enemySpeed = (_enemySpeeds[enemyType] + _wave * 4) *
             archetype.speedFactor;
         final enemySize = _enemySpriteSizes[enemyType];
         _foes.add(_Foe(
-          x: 24 + _random.nextDouble() * math.max(1.0, size.x - 48).toDouble(),
+          x: formation.xAt(0, size.x, enemyRadius),
           y: -24,
+          formation: formation,
           hp: archetype.healthAtWave(_wave),
           shield: archetype.shieldAtWave(_wave),
           radius: enemyRadius,
@@ -814,12 +851,15 @@ class DragonLunaryvellGame extends FlameGame {
     }
 
     for (final bolt in _bolts) {
+      bolt.previousX = bolt.x;
+      bolt.previousY = bolt.y;
       bolt.y -= bolt.speed * step;
       bolt.x += bolt.vx * step;
     }
-    _bolts.removeWhere((b) => b.y < -30 || b.x < -36 || b.x > size.x + 36);
 
     for (final foe in _foes) {
+      foe.previousX = foe.x;
+      foe.previousY = foe.y;
       final archetype = EnemyArchetypes.forType(foe.typeIndex);
       foe.patternClock += step;
       foe.shieldHitRemaining = math.max(
@@ -847,38 +887,59 @@ class DragonLunaryvellGame extends FlameGame {
       }
       final enraged = archetype.ability == EnemyAbilityStyle.emberRage &&
           foe.hp < foe.maxHealth * .5;
-      foe.y += foe.speed * (_veilRemaining > 0 ? .78 : 1) *
-          archetype.verticalMultiplier(foe.patternClock) *
-          (enraged ? 1.24 : 1.0) *
+      final movementStep = step * (_veilRemaining > 0 ? .78 : 1.0) *
           (_spellZone?.kind == 'aquaryth' &&
                   _distance(foe.x, foe.y, _spellZone!.center.dx,
                           _spellZone!.center.dy) < _spellZone!.radius
               ? .44
-              : 1.0) * step;
-      // Each enemy owns a stable, species-specific flight signature.
-      // Developer gallery specimens remain in place for visual inspection.
+              : 1.0);
+      final formation = foe.formation;
+      foe.formationClock += movementStep;
+      foe.y += foe.speed *
+          archetype.verticalMultiplier(foe.formationClock) *
+          (enraged ? 1.24 : 1.0) *
+          (formation?.diveMultiplier(foe.formationClock) ?? 1.0) *
+          movementStep;
+      // Normal waves fly in squads; manual DEV specimens retain their
+      // original species motion and the static gallery remains unchanged.
       if (!_developerShowcase) {
-        final phase = foe.homeX * .021 + foe.typeIndex * 1.7;
-        foe.x = (foe.homeX + archetype.horizontalOffset(
-                foe.patternClock, phase))
-            .clamp(foe.radius + 15, size.x - foe.radius - 15).toDouble();
+        if (formation != null) {
+          foe.x = formation.xAt(foe.formationClock, size.x, foe.radius);
+        } else {
+          final phase = foe.homeX * .021 + foe.typeIndex * 1.7;
+          final margin = math.min(foe.radius + 15, size.x / 2);
+          foe.x = (foe.homeX + archetype.horizontalOffset(
+                  foe.formationClock, phase))
+              .clamp(margin, size.x - margin).toDouble();
+        }
       }
       foe.fireClock += step;
-      if (foe.fireClock >= archetype.attackIntervalAtWave(_wave) *
-              (enraged ? .75 : 1.0) &&
-          foe.y > 8 && foe.y < size.y * .72) {
+      foe.attackRelease = math.max(0.0, foe.attackRelease - step).toDouble();
+      final attackInterval = archetype.attackIntervalAtWave(_wave) *
+          (enraged ? .75 : 1.0);
+      final eligible = foe.y > 8 && foe.y < size.y * .72;
+      foe.attackCharge = EnemyCombatFx.chargeProgress(foe.fireClock,
+          attackInterval, eligible && _enemyBolts.length < 36);
+      if (foe.fireClock >= attackInterval && eligible) {
         foe.fireClock = 0;
+        foe.attackCharge = 0;
         _fireEnemyVolley(foe, archetype);
       }
     }
 
     for (final bolt in _bolts.toList()) {
-      for (final foe in _foes.toList()) {
+      final hits = <(_Foe, double)>[];
+      for (final foe in _foes) {
+        if (bolt.hitTargets.contains(foe)) continue;
+        final fraction = _dragonfireContact(bolt, foe);
+        if (fraction != null) hits.add((foe, fraction));
+      }
+      // Piercing and ordinary bolts resolve the nearest impact first.
+      hits.sort((a, b) => a.$2.compareTo(b.$2));
+      for (final (foe, fraction) in hits) {
         if (!_bolts.contains(bolt)) break;
-        if (!bolt.hitTargets.contains(foe) &&
-            _distance(bolt.x, bolt.y, foe.x, foe.y) < foe.radius + 5) {
-          _hitWithDragonfire(bolt, foe);
-        }
+        if (!_foes.contains(foe)) continue;
+        _hitWithDragonfire(bolt, foe, contactFraction: fraction);
       }
     }
 
@@ -892,24 +953,32 @@ class DragonLunaryvellGame extends FlameGame {
       }
     }
 
-    for (final shot in _enemyBolts) {
+    for (final shot in _enemyBolts.toList()) {
+      if (!_enemyBolts.contains(shot)) continue;
+      final oldX = shot.x;
+      final oldY = shot.y;
       shot.x += shot.vx * step * (_veilRemaining > 0 ? .62 : 1);
       shot.y += shot.vy * step * (_veilRemaining > 0 ? .62 : 1);
-    }
-    _enemyBolts.removeWhere(
-        (shot) => shot.y > size.y + 24 || shot.x < -24 || shot.x > size.x + 24);
-    for (final shot in _enemyBolts.toList()) {
-      if (_distance(_playerX, _playerY, shot.x, shot.y) < 17) {
+      final fraction = SweptCollision.firstContact(
+        oldX - previousPlayerX, oldY - previousPlayerY,
+        shot.x - _playerX, shot.y - _playerY, 17,
+      );
+      if (fraction != null) {
         final magicId = shot.typeIndex >= 0 &&
                 shot.typeIndex < _enemyMagicIds.length
             ? _enemyMagicIds[shot.typeIndex]
             : '';
-        _addProjectileImpact(Offset(shot.x, shot.y),
+        _addProjectileImpact(Offset(
+            oldX + (shot.x - oldX) * fraction,
+            oldY + (shot.y - oldY) * fraction),
             PremiumProjectileFx.colorFor(magicId), hostile: true);
         _enemyBolts.remove(shot);
         _damagePlayer();
       }
     }
+
+    _enemyBolts.removeWhere(
+        (shot) => shot.y > size.y + 24 || shot.x < -24 || shot.x > size.x + 24);
 
     if (!_developerShowcase && _spawnedThisWave >= quota &&
         _foes.isEmpty && _boss == null) {
@@ -921,15 +990,20 @@ class DragonLunaryvellGame extends FlameGame {
     }
 
     if (_boss case final boss?) {
-      boss.y = math.min(size.y * .23, boss.y + boss.speed * step).toDouble();
-      _bossFlightClock += step * (1 + _bossPhase.index * .08);
+      boss.previousX = boss.x;
+      boss.previousY = boss.y;
+      final flightStep = BossEncounterRules.flightDelta(step, _bossChargeRemaining);
+      boss.y = math.min(size.y * .23, boss.y + boss.speed * flightStep).toDouble();
+      _bossFlightClock += flightStep * (1 + _bossPhase.index * .08);
       boss.x = (size.x / 2 + BossEncounterRules.horizontalOffset(
               _wave, _bossFlightClock, size.x))
           .clamp(boss.radius + 24, size.x - boss.radius - 24).toDouble();
       for (final bolt in _bolts.toList()) {
-        if (!bolt.hitTargets.contains(boss) &&
-            _distance(bolt.x, bolt.y, boss.x, boss.y) < boss.radius + 5) {
-          _hitWithDragonfire(bolt, boss);
+        if (boss.hp <= 0) break;
+        if (bolt.hitTargets.contains(boss)) continue;
+        final fraction = _dragonfireContact(bolt, boss);
+        if (fraction != null) {
+          _hitWithDragonfire(bolt, boss, contactFraction: fraction);
         }
       }
       if (boss.hp <= 0) {
@@ -950,7 +1024,9 @@ class DragonLunaryvellGame extends FlameGame {
           _bossChargeRemaining = math.max(0.0,
               _bossChargeRemaining - step).toDouble();
           if (_bossChargeRemaining == 0) _releaseBossVolley(boss);
-        } else {
+        } else if (BossEncounterRules.mayStartCharge(
+            introRemaining: _bossIntroRemaining,
+            phasePulse: _bossPhasePulse, bossY: boss.y)) {
           _bossAttackClock += step;
           if (_bossAttackClock >=
                   BossEncounterRules.attackInterval(_wave, _bossPhase) &&
@@ -976,6 +1052,8 @@ class DragonLunaryvellGame extends FlameGame {
       }
     }
 
+    // Cull only after resolving all contacts along the travelled segment.
+    _bolts.removeWhere((b) => b.y < -30 || b.x < -36 || b.x > size.x + 36);
     _hudClock += step;
     if (_hudClock >= .12) {
       _hudClock = 0;
@@ -989,7 +1067,7 @@ class DragonLunaryvellGame extends FlameGame {
       y: instant ? size.y * .23 : -60,
       hp: 20 + _wave * 4,
       shield: BossEncounterRules.shieldForWave(_wave),
-      radius: 34,
+      radius: BossEncounterRules.bossRadius,
       speed: 48,
       boss: true,
     );
@@ -997,6 +1075,7 @@ class DragonLunaryvellGame extends FlameGame {
     _bossFlightClock = 0;
     _bossPhasePulse = .8;
     _bossHitPulse = 0;
+    _bossShieldFractureRemaining = 0;
     _bossAttackClock = 0;
     _bossChargeRemaining = 0;
     _bossChargeDuration = 0;
@@ -1027,13 +1106,16 @@ class DragonLunaryvellGame extends FlameGame {
   void _defeatBoss(_Foe boss) {
     final tint = BossEncounterFx.hue(_wave);
     _bossVictoryLocation = Offset(boss.x, boss.y);
+    _bossVictoryArt = _currentBossArt();
     // Compact dissolve: no frame-stalling screen flash and no lingering hitbox.
     for (final dx in <double>[-18, 0, 18]) {
       if (_defeatGlimmers.length >= 12) break;
       _defeatGlimmers.add(_DefeatGlimmer(
           Offset(boss.x + dx, boss.y + dx.abs() * .25), tint));
     }
-    _score += 2500 + BossEncounterRules.chapterForWave(_wave) * 500;
+    if (!_gameOver) {
+      _combatScore.awardBoss(2500 + BossEncounterRules.chapterForWave(_wave) * 500);
+    }
     Run47Audio.instance.cue('boss_victory');
     _bossVictoryRemaining = 1.8;
     _bossVictoryPending = true;
@@ -1051,7 +1133,18 @@ class DragonLunaryvellGame extends FlameGame {
     // Wave advancement happens after the non-interactive victory moment.
   }
 
-  void _advanceWave() {
+  ui.Image? _currentBossArt() {
+    final flight = _chapterBossFrames[BossEncounterRules.chapterForWave(_wave)];
+    return flight.isNotEmpty
+        ? flight[(_fxTime / .1).floor() % flight.length]
+        : _run31BossImage;
+  }
+
+  void _advanceWave({bool awardPerformance = true}) {
+    if (_gameOver) return;
+    _combatScore.finishWave(_wave,
+        allEnemiesDefeated: awardPerformance &&
+            _defeatedThisWave >= 7 + _wave * 2);
     if (campaignMode && _wave >= CampaignChapter.finalWave) {
       _campaignComplete = true;
       _paused = true;
@@ -1102,6 +1195,7 @@ class DragonLunaryvellGame extends FlameGame {
     }
     _playerInvulnerable = 1.0;
     _health--;
+    _combatScore.recordHullDamage();
     _enemyBolts.clear();
     if (_health <= 0) {
       _gameOver = true;
@@ -1122,6 +1216,7 @@ class DragonLunaryvellGame extends FlameGame {
     // All wave enemies share one bounded projectile system. Each species has
     // its own persistent volley signature and predictable difficulty ramp.
     if (_enemyBolts.length >= 36) return;
+    foe.attackRelease = EnemyCombatFx.releaseSeconds;
     final dx = _playerX - foe.x;
     final dy = _playerY - foe.y;
     final aim = math.atan2(dy, dx);
@@ -1181,6 +1276,7 @@ class DragonLunaryvellGame extends FlameGame {
     _specialClock = _specialInitialClock;
     _activeSpecialId = dragon.id;
     _specialOrigin = Offset(_playerX, _playerY);
+    Run47Audio.instance.cue(SpecialAbilityFx.cueFor(dragon.id));
     final targets = _closestEnemies(_specialOrigin, rule.targetCount);
     switch (dragon.id) {
       case 'astralis':
@@ -1280,11 +1376,15 @@ class DragonLunaryvellGame extends FlameGame {
     if (!isBoss && !_foes.contains(foe)) return;
     var remaining = amount;
     if (foe.shield > 0) {
+      final beforeShield = foe.shield;
       final absorbed = math.min(foe.shield, remaining);
       foe.shield = math.max(0.0, foe.shield - absorbed).toDouble();
       foe.shieldHitRemaining = .24;
       foe.shieldRecoverClock = 0;
       remaining -= absorbed;
+      if (isBoss && BossEncounterRules.shieldJustBroke(beforeShield, foe.shield)) {
+        _bossShieldFractureRemaining = BossEncounterRules.shieldFractureSeconds;
+      }
       _addProjectileImpact(Offset(foe.x, foe.y),
           isBoss ? BossEncounterFx.hue(_wave) : _shieldTint(foe.typeIndex));
     }
@@ -1296,10 +1396,19 @@ class DragonLunaryvellGame extends FlameGame {
     }
   }
 
-  void _hitWithDragonfire(_Bolt bolt, _Foe foe) {
+  double? _dragonfireContact(_Bolt bolt, _Foe foe) =>
+      SweptCollision.firstContact(
+        bolt.previousX - foe.previousX, bolt.previousY - foe.previousY,
+        bolt.x - foe.x, bolt.y - foe.y, foe.radius + 5,
+      );
+
+  void _hitWithDragonfire(_Bolt bolt, _Foe foe,
+      {required double contactFraction}) {
     if (bolt.hitTargets.contains(foe)) return;
     bolt.hitTargets.add(foe);
-    _addProjectileImpact(Offset(bolt.x, bolt.y),
+    _addProjectileImpact(Offset(
+        bolt.previousX + (bolt.x - bolt.previousX) * contactFraction,
+        bolt.previousY + (bolt.y - bolt.previousY) * contactFraction),
         PremiumProjectileFx.colorFor(bolt.dragonId));
     _damageTarget(foe,
         _critRemaining > 0 && _random.nextDouble() < .25 ? 2 : 1);
@@ -1347,13 +1456,15 @@ class DragonLunaryvellGame extends FlameGame {
   void _defeatFoe(_Foe foe) {
     if (!_foes.remove(foe)) return;
     _defeatedThisWave++;
-    _score += EnemyArchetypes.forType(foe.typeIndex).scoreReward;
+    if (!_gameOver) {
+      _combatScore.awardEnemy(EnemyArchetypes.forType(foe.typeIndex).scoreReward);
+    }
     if (_defeatGlimmers.length < 12) {
       _defeatGlimmers.add(_DefeatGlimmer(Offset(foe.x, foe.y),
           const [Color(0xFFC2A5DB), Color(0xFFAAE2E9),
             Color(0xFFBE91DC), Color(0xFF78F1E8),
             Color(0xFFFFAE77), Color(0xFFC7AAFF)]
-              [foe.typeIndex.clamp(0, 5).toInt()]));
+              [foe.typeIndex.clamp(0, 5).toInt()], enemyType: foe.typeIndex));
     }
     if (_pickups.length < Run47Relics.maxPickups &&
         (_defeatedThisWave % 6 == 0 || _random.nextDouble() < .13)) {
@@ -1574,12 +1685,13 @@ class DragonLunaryvellGame extends FlameGame {
     _bossVictoryRemaining = 0;
     _bossVictoryPending = false;
     _bossVictoryLocation = Offset.zero;
+    _bossVictoryArt = null;
     _shieldRemaining = 0;
     _shieldCharges = 0;
     _shieldPulse = 0;
     _campaignIntermission = false;
     _campaignComplete = false;
-    _score = 0;
+    _combatScore.reset();
     _wave = 1;
     _currentChapterScene = 0;
     _outgoingChapterScene = null;
@@ -1597,6 +1709,7 @@ class DragonLunaryvellGame extends FlameGame {
     _bossChargeRemaining = 0;
     _bossChargeDuration = 0;
     _bossHitPulse = 0;
+    _bossShieldFractureRemaining = 0;
     _bossPhasePulse = 0;
     _bossVolleys = 0;
     _bossPhase = BossCombatPhase.guarded;
@@ -1631,7 +1744,7 @@ class DragonLunaryvellGame extends FlameGame {
 
   String get developerSnapshot =>
       'Dragon ${dragon.name}  •  Wave $_wave  •  Hull $_health\n'
-      'Score $_score  •  Enemies ${_foes.length}  •  '
+      'Score $_score  •  Combo ${_combatScore.streak} (x${_combatScore.multiplier})  •  Enemies ${_foes.length}  •  '
       'Boss ${_boss == null ? "NO" : "YES"}  •  '
       'Power ${_specialCooldown <= 0 ? "READY" : "COOLDOWN"}\n'
       'Run43 art: ${_enemyFrames.where((f) => f.isNotEmpty).length}/6 enemies  •  '
@@ -1639,6 +1752,8 @@ class DragonLunaryvellGame extends FlameGame {
       '${_run43EnemyMagic.length}/6 enemy magics\n'
       'Run45 boss: ${_boss == null ? "NONE" : BossEncounterRules.nameForWave(_wave)} '
       '• ${BossEncounterRules.phaseName(_bossPhase)}\n'
+      'Formation ${EnemyFormationRules.slot(_wave, math.max(0, _spawnedThisWave - 1)).pattern.name}  •  '
+      '${_foes.length}/${EnemyFormationRules.maxActiveEnemies} active\n'
       'Run46 ${_framePacing.diagnosticLine}\n'
       'Assets ${_chapterBattlefieldArt.whereType<ui.Image>().length}/4 '
       'scenes  •  ${_chapterBossFrames.where((f) => f.length == 8).length}/5 bosses';
@@ -1746,7 +1861,7 @@ class DragonLunaryvellGame extends FlameGame {
     _paused = false;
     _gameOver = false;
     _health = math.max(_health, 1);
-    _advanceWave();
+    _advanceWave(awardPerformance: false);
     _publishHud(force: true);
   }
 
@@ -1778,6 +1893,9 @@ class DragonLunaryvellGame extends FlameGame {
   void _publishHud({bool force = false}) {
     final next = DragonHudState(
         score: _score,
+        comboMultiplier: _combatScore.multiplier,
+        bestCombo: _combatScore.bestStreak,
+        perfectBonus: _combatScore.visibleBonus,
         wave: _wave,
         health: _health,
         paused: _paused,
@@ -1797,9 +1915,12 @@ class DragonLunaryvellGame extends FlameGame {
         campaignMode: campaignMode,
         campaignIntermission: _campaignIntermission,
         campaignComplete: _campaignComplete,
-        chapterTitle: currentChapter.title);
+        chapterTitle: Run47Story.chapterNames[currentChapter.number - 1]);
     if (force ||
         next.score != hud.value.score ||
+        next.comboMultiplier != hud.value.comboMultiplier ||
+        next.bestCombo != hud.value.bestCombo ||
+        next.perfectBonus != hud.value.perfectBonus ||
         next.wave != hud.value.wave ||
         next.health != hud.value.health ||
         next.paused != hud.value.paused ||
@@ -1901,6 +2022,10 @@ class DragonLunaryvellGame extends FlameGame {
           phase: _bossPhase, phasePulse: _bossPhasePulse);
     }
     for (final glimmer in _defeatGlimmers) {
+      if (glimmer.enemyType case final type?) {
+        EnemyCombatFx.drawDefeat(canvas, glimmer.center, type, glimmer.age);
+        continue;
+      }
       final fade = (1 - glimmer.age / _DefeatGlimmer.duration)
           .clamp(0.0, 1.0).toDouble();
       for (var i = 0; i < 4; i++) {
@@ -1981,6 +2106,7 @@ class DragonLunaryvellGame extends FlameGame {
       }
       PremiumProjectileFx.drawEnemyOverlay(
           canvas, center, travel, id, _fxTime);
+      EnemyCombatFx.drawHostileMarker(canvas, center, travel);
     }
     for (final foe in _foes) {
       if (foe.typeIndex >= 0 && foe.typeIndex < _enemyFrames.length &&
@@ -2025,6 +2151,9 @@ class DragonLunaryvellGame extends FlameGame {
               ..color = red.color.withValues(alpha: .18)
               ..style = PaintingStyle.stroke);
       }
+      EnemyCombatFx.drawAttack(canvas, Offset(foe.x, foe.y + foe.radius),
+          foe.typeIndex, foe.attackCharge,
+          foe.attackRelease / EnemyCombatFx.releaseSeconds);
       _drawEnemyStatus(canvas, foe);
     }
     if (_boss case final boss?) {
@@ -2037,11 +2166,7 @@ class DragonLunaryvellGame extends FlameGame {
               : 0,
           hitPulse: _bossHitPulse,
           phasePulse: _bossPhasePulse);
-      final bossChapter = ((_wave - 1) ~/ 5).clamp(0, 4).toInt();
-      final flight = _chapterBossFrames[bossChapter];
-      final ui.Image? bossArt = flight.isNotEmpty
-          ? flight[(_fxTime / .1).floor() % flight.length]
-          : _run31BossImage;
+      final bossArt = _currentBossArt();
       if (bossArt != null) {
         canvas.drawImageRect(
           bossArt,
@@ -2057,6 +2182,13 @@ class DragonLunaryvellGame extends FlameGame {
         canvas.drawCircle(Offset(boss.x, boss.y), boss.radius + 8,
             Paint()..color = const Color(0xFFFF5577).withValues(alpha: .18));
         canvas.drawCircle(Offset(boss.x, boss.y), boss.radius, red);
+      }
+      BossEncounterFx.drawDamageReaction(canvas, Offset(boss.x, boss.y),
+          wave: _wave, pulse: _bossHitPulse);
+      if (_bossShieldFractureRemaining > 0) {
+        BossEncounterFx.drawShieldFracture(canvas, Offset(boss.x, boss.y),
+            wave: _wave, progress: 1 - _bossShieldFractureRemaining /
+                BossEncounterRules.shieldFractureSeconds);
       }
       BossEncounterFx.drawStatus(canvas,
           battlefieldWidth: size.x,
@@ -2139,9 +2271,21 @@ class DragonLunaryvellGame extends FlameGame {
           opacity: _relicAnnouncementRemaining.clamp(0.0, 1.0).toDouble());
     }
     if (_bossVictoryRemaining > 0) {
+      final progress = 1 - _bossVictoryRemaining / 1.8;
+      final opacity = BossEncounterFx.defeatSpriteOpacity(progress);
+      final defeatedArt = _bossVictoryArt;
+      if (defeatedArt != null && opacity > 0) {
+        canvas.drawImageRect(defeatedArt,
+            Rect.fromLTWH(0, 0, defeatedArt.width.toDouble(),
+                defeatedArt.height.toDouble()),
+            Rect.fromCenter(center: _bossVictoryLocation,
+                width: 126, height: 96),
+            Paint()..filterQuality = FilterQuality.medium
+              ..color = Colors.white.withValues(alpha: opacity));
+      }
       BossEncounterFx.drawVictory(canvas, _bossVictoryLocation,
           wave: _wave,
-          progress: 1 - _bossVictoryRemaining / 1.8);
+          progress: progress);
       BossEncounterFx.drawCallout(canvas,
           width: size.x, y: size.y * .31,
           name: 'GUARDIAN DEFEATED', subtitle: 'CITADEL ANCHOR SECURED',
@@ -2164,9 +2308,9 @@ class DragonLunaryvellGame extends FlameGame {
       text.paint(canvas, Offset((size.x - text.width) / 2, size.y * .46));
       if (_gameOver) {
         final hint = TextPainter(
-          text: const TextSpan(
-              text: 'Tap FLY AGAIN to restart',
-              style: TextStyle(color: Color(0xFF9CC7D8), fontSize: 12)),
+          text: TextSpan(
+              text: 'SCORE $_score  •  BEST COMBO ${_combatScore.bestStreak}',
+              style: const TextStyle(color: Color(0xFF9CC7D8), fontSize: 12)),
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: size.x);
         hint.paint(
@@ -2251,6 +2395,11 @@ class DragonLunaryvellGame extends FlameGame {
               ..style = PaintingStyle.stroke..strokeWidth = 2.2);
         canvas.drawCircle(mark.position, 7,
             Paint()..color = const Color(0xAAFFF1B5));
+      }
+      if (_specialClock > 0) {
+        final progress = 1 - _specialClock / _specialInitialClock;
+        SpecialAbilityFx.drawCast(canvas, _specialOrigin, _activeSpecialId,
+            progress);
       }
       if (_specialClock > 0 && _activeSpecialId == 'astralis') {
         final progress = 1 - _specialClock / _specialInitialClock;

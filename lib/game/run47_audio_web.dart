@@ -10,6 +10,7 @@ extension type _HtmlAudio._(JSObject _) implements JSObject {
   external set loop(bool value);
   external set volume(double value);
   external set currentTime(double value);
+  external bool get ended;
   external JSPromise<JSAny?> play();
   external void pause();
 }
@@ -43,6 +44,7 @@ class Run47Audio {
   static final Run47Audio instance = Run47Audio._();
   bool muted = false;
   _HtmlAudio? _music;
+  _HtmlAudio? _specialCue;
   int _narrationEpoch = 0;
   final List<_HtmlAudio> _activeCues = [];
 
@@ -68,6 +70,12 @@ class Run47Audio {
 
   void stop() {
     try { _music?.pause(); } catch (_) {}
+    try { _specialCue?.pause(); } catch (_) {}
+    _specialCue = null;
+    for (final effect in _activeCues) {
+      try { effect.pause(); } catch (_) {}
+    }
+    _activeCues.clear();
     stopNarration();
   }
 
@@ -87,8 +95,21 @@ class Run47Audio {
   void cue(String name) {
     if (muted) return;
     try {
+      if (_specialCue?.ended ?? false) _specialCue = null;
+      _activeCues.removeWhere((effect) => effect.ended);
+      // Reserve one of the four channels for an elemental special. Auto-fire
+      // never steals this channel while the distinctive cue is playing.
+      if (name.startsWith('special_')) {
+        _specialCue?.pause();
+        while (_activeCues.length >= 4) { _activeCues.removeAt(0).pause(); }
+        final audio = _HtmlAudio('assets/assets/audio/run47/$name.ogg');
+        audio.volume = .40;
+        _specialCue = audio;
+        audio.play().toDart.catchError((Object _) => null);
+        return;
+      }
       // Maximum four overlapping short cues: a phone-safe audio budget.
-      if (_activeCues.length >= 4) {
+      while (_activeCues.length >= (_specialCue == null ? 4 : 3)) {
         _activeCues.removeAt(0).pause();
       }
       final audio = _HtmlAudio('assets/assets/audio/run47/$name.ogg');
