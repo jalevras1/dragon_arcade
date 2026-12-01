@@ -11,6 +11,7 @@ import 'dragon_flight_cycle.dart';
 import 'premium_projectile_fx.dart';
 import 'enemy_archetypes.dart';
 import 'enemy_formation_rules.dart';
+import 'combat_score.dart';
 import 'enemy_combat_fx.dart';
 import 'boss_encounter_rules.dart';
 import 'swept_collision.dart';
@@ -24,6 +25,9 @@ import 'run47_audio.dart';
 class DragonHudState {
   const DragonHudState({
     this.score = 0,
+    this.comboMultiplier = 1,
+    this.bestCombo = 0,
+    this.perfectBonus = 0,
     this.wave = 1,
     this.health = 3,
     this.paused = false,
@@ -46,6 +50,7 @@ class DragonHudState {
     this.chapterTitle = '',
   });
   final int score;
+  final int comboMultiplier, bestCombo, perfectBonus;
   final int wave;
   final int health;
   final bool paused;
@@ -62,6 +67,9 @@ class DragonHudState {
 
   DragonHudState copyWith(
           {int? score,
+          int? comboMultiplier,
+          int? bestCombo,
+          int? perfectBonus,
           int? wave,
           int? health,
           bool? paused,
@@ -84,6 +92,9 @@ class DragonHudState {
           String? chapterTitle}) =>
       DragonHudState(
         score: score ?? this.score,
+        comboMultiplier: comboMultiplier ?? this.comboMultiplier,
+        bestCombo: bestCombo ?? this.bestCombo,
+        perfectBonus: perfectBonus ?? this.perfectBonus,
         wave: wave ?? this.wave,
         health: health ?? this.health,
         paused: paused ?? this.paused,
@@ -284,7 +295,9 @@ class DragonLunaryvellGame extends FlameGame {
   double _shieldPulse = 0;
   int _shieldCharges = 0;
   int _spawnedThisWave = 0, _defeatedThisWave = 0;
-  int _score = 0, _wave = 1, _health = 3;
+  final CombatScore _combatScore = CombatScore();
+  int get _score => _combatScore.total;
+  int _wave = 1, _health = 3;
   bool _touching = false, _paused = false, _gameOver = false;
   // Developer-only testing state: no effect in normal player sessions.
   bool _developerPanelOpen = false;
@@ -700,6 +713,7 @@ class DragonLunaryvellGame extends FlameGame {
     _framePacing.sample(dt);
     if (_developerPanelOpen || _paused || _gameOver || size.x <= 0 || size.y <= 0) return;
     final step = dt.clamp(0.0, .05).toDouble();
+    _combatScore.tick(step);
     if (_chapterFadeRemaining > 0) {
       _chapterFadeRemaining =
           math.max(0.0, _chapterFadeRemaining - step).toDouble();
@@ -1099,7 +1113,9 @@ class DragonLunaryvellGame extends FlameGame {
       _defeatGlimmers.add(_DefeatGlimmer(
           Offset(boss.x + dx, boss.y + dx.abs() * .25), tint));
     }
-    _score += 2500 + BossEncounterRules.chapterForWave(_wave) * 500;
+    if (!_gameOver) {
+      _combatScore.awardBoss(2500 + BossEncounterRules.chapterForWave(_wave) * 500);
+    }
     Run47Audio.instance.cue('boss_victory');
     _bossVictoryRemaining = 1.8;
     _bossVictoryPending = true;
@@ -1124,7 +1140,11 @@ class DragonLunaryvellGame extends FlameGame {
         : _run31BossImage;
   }
 
-  void _advanceWave() {
+  void _advanceWave({bool awardPerformance = true}) {
+    if (_gameOver) return;
+    _combatScore.finishWave(_wave,
+        allEnemiesDefeated: awardPerformance &&
+            _defeatedThisWave >= 7 + _wave * 2);
     if (campaignMode && _wave >= CampaignChapter.finalWave) {
       _campaignComplete = true;
       _paused = true;
@@ -1175,6 +1195,7 @@ class DragonLunaryvellGame extends FlameGame {
     }
     _playerInvulnerable = 1.0;
     _health--;
+    _combatScore.recordHullDamage();
     _enemyBolts.clear();
     if (_health <= 0) {
       _gameOver = true;
@@ -1435,7 +1456,9 @@ class DragonLunaryvellGame extends FlameGame {
   void _defeatFoe(_Foe foe) {
     if (!_foes.remove(foe)) return;
     _defeatedThisWave++;
-    _score += EnemyArchetypes.forType(foe.typeIndex).scoreReward;
+    if (!_gameOver) {
+      _combatScore.awardEnemy(EnemyArchetypes.forType(foe.typeIndex).scoreReward);
+    }
     if (_defeatGlimmers.length < 12) {
       _defeatGlimmers.add(_DefeatGlimmer(Offset(foe.x, foe.y),
           const [Color(0xFFC2A5DB), Color(0xFFAAE2E9),
@@ -1668,7 +1691,7 @@ class DragonLunaryvellGame extends FlameGame {
     _shieldPulse = 0;
     _campaignIntermission = false;
     _campaignComplete = false;
-    _score = 0;
+    _combatScore.reset();
     _wave = 1;
     _currentChapterScene = 0;
     _outgoingChapterScene = null;
@@ -1721,7 +1744,7 @@ class DragonLunaryvellGame extends FlameGame {
 
   String get developerSnapshot =>
       'Dragon ${dragon.name}  •  Wave $_wave  •  Hull $_health\n'
-      'Score $_score  •  Enemies ${_foes.length}  •  '
+      'Score $_score  •  Combo ${_combatScore.streak} (x${_combatScore.multiplier})  •  Enemies ${_foes.length}  •  '
       'Boss ${_boss == null ? "NO" : "YES"}  •  '
       'Power ${_specialCooldown <= 0 ? "READY" : "COOLDOWN"}\n'
       'Run43 art: ${_enemyFrames.where((f) => f.isNotEmpty).length}/6 enemies  •  '
@@ -1838,7 +1861,7 @@ class DragonLunaryvellGame extends FlameGame {
     _paused = false;
     _gameOver = false;
     _health = math.max(_health, 1);
-    _advanceWave();
+    _advanceWave(awardPerformance: false);
     _publishHud(force: true);
   }
 
@@ -1870,6 +1893,9 @@ class DragonLunaryvellGame extends FlameGame {
   void _publishHud({bool force = false}) {
     final next = DragonHudState(
         score: _score,
+        comboMultiplier: _combatScore.multiplier,
+        bestCombo: _combatScore.bestStreak,
+        perfectBonus: _combatScore.visibleBonus,
         wave: _wave,
         health: _health,
         paused: _paused,
@@ -1892,6 +1918,9 @@ class DragonLunaryvellGame extends FlameGame {
         chapterTitle: Run47Story.chapterNames[currentChapter.number - 1]);
     if (force ||
         next.score != hud.value.score ||
+        next.comboMultiplier != hud.value.comboMultiplier ||
+        next.bestCombo != hud.value.bestCombo ||
+        next.perfectBonus != hud.value.perfectBonus ||
         next.wave != hud.value.wave ||
         next.health != hud.value.health ||
         next.paused != hud.value.paused ||
@@ -2279,9 +2308,9 @@ class DragonLunaryvellGame extends FlameGame {
       text.paint(canvas, Offset((size.x - text.width) / 2, size.y * .46));
       if (_gameOver) {
         final hint = TextPainter(
-          text: const TextSpan(
-              text: 'Tap FLY AGAIN to restart',
-              style: TextStyle(color: Color(0xFF9CC7D8), fontSize: 12)),
+          text: TextSpan(
+              text: 'SCORE $_score  •  BEST COMBO ${_combatScore.bestStreak}',
+              style: const TextStyle(color: Color(0xFF9CC7D8), fontSize: 12)),
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: size.x);
         hint.paint(

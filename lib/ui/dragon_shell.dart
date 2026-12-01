@@ -747,7 +747,11 @@ class _GameScreenState extends State<_GameScreen> {
             child: ValueListenableBuilder<DragonHudState>(
               valueListenable: _game.hud,
               builder: (context, state, _) => Row(children: [
-                Expanded(child: _HudPill('SCORE', '${state.score}')),
+                Expanded(child: _HudPill(
+                    state.perfectBonus > 0 ? '+${state.perfectBonus}' :
+                    state.comboMultiplier > 1 ? '×${state.comboMultiplier}' : 'SCORE',
+                    '${state.score}', highlighted: state.perfectBonus > 0 ||
+                        state.comboMultiplier > 1)),
                 const SizedBox(width: 5),
                 Expanded(child: _HudPill(
                     state.campaignMode ? 'STORY' : 'WAVE',
@@ -1336,9 +1340,10 @@ class _SpecialAbilityButton extends StatelessWidget {
 }
 
 class _HudPill extends StatelessWidget {
-  const _HudPill(this.label, this.value);
+  const _HudPill(this.label, this.value, {this.highlighted = false});
   final String label;
   final String value;
+  final bool highlighted;
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
@@ -1358,9 +1363,9 @@ class _HudPill extends StatelessWidget {
                 style: const TextStyle(color: _blue, fontSize: 8,
                     fontWeight: FontWeight.w600, letterSpacing: .2))),
               const SizedBox(width: 4),
-              Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 14,
-                      fontWeight: FontWeight.bold)),
+              Flexible(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: highlighted ? _gold : Colors.white,
+                      fontSize: 14, fontWeight: FontWeight.bold))),
             ]),
           ),
         ),
