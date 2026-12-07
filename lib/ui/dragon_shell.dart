@@ -11,6 +11,7 @@ import '../game/dragon_profile.dart';
 import '../game/campaign_story.dart';
 import '../game/run47_cinematic_story.dart';
 import '../game/run47_audio.dart';
+import '../game/rewarded_ads.dart';
 
 const _navy = Color(0xFF050817);
 const _blue = Color(0xFF65D9FF);
@@ -209,6 +210,11 @@ class _TitleScreen extends StatelessWidget {
                                 'Created for portrait touch-screen play.'),
                             label: 'ABOUT THE GAME',
                           ),
+                          if (RewardedAds.instance.enabled)
+                            _CelestialMenuLink(
+                              onPressed: () => RewardedAds.instance.privacyOptions(),
+                              label: 'AD PRIVACY OPTIONS',
+                            ),
                           if (_enableTestTools)
                             _CelestialMenuButton(
                               label: 'DEV · QUICK TESTS',
@@ -691,19 +697,45 @@ class _GameScreen extends StatefulWidget {
   State<_GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<_GameScreen> {
+class _GameScreenState extends State<_GameScreen> with WidgetsBindingObserver {
   late final DragonLunaryvellGame _game;
+  bool _adBusy = false;
+
+  Future<void> _watchRelicAd() async {
+    if (_adBusy || !_game.canOfferRewardedRelic) return;
+    setState(() => _adBusy = true);
+    final earned = await RewardedAds.instance.watch();
+    if (!mounted) return;
+    final granted = earned && _game.grantVerifiedRewardedRelic();
+    setState(() => _adBusy = false);
+    if (!granted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No relic awarded. You can continue playing.')));
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _game = DragonLunaryvellGame(
       dragon: widget.dragon, campaignMode: widget.campaignMode);
     Run47Audio.instance.start();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _game.pauseForInterruption();
+      Run47Audio.instance.stop();
+    } else if (!_adBusy) {
+      Run47Audio.instance.start();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     Run47Audio.instance.stop();
     super.dispose();
   }
@@ -800,13 +832,13 @@ class _GameScreenState extends State<_GameScreen> {
                 IconButton.filledTonal(
                   tooltip: state.paused ? 'Resume' : 'Pause',
                   icon: Icon(state.paused ? Icons.play_arrow : Icons.pause),
-                  onPressed: _game.togglePause,
+                  onPressed: _adBusy ? null : _game.togglePause,
                 ),
                 const SizedBox(width: 5),
                 IconButton.filledTonal(
                   tooltip: 'Return to title',
                   icon: const Icon(Icons.home_outlined),
-                  onPressed: widget.onMenu,
+                  onPressed: _adBusy ? null : widget.onMenu,
                 ),
               ]),
             ),
@@ -894,6 +926,24 @@ class _GameScreenState extends State<_GameScreen> {
               },
             ),
           ),
+          if (RewardedAds.instance.enabled)
+            Positioned(
+              left: 20, right: 20, top: 118,
+              child: ValueListenableBuilder<DragonHudState>(
+                valueListenable: _game.hud,
+                builder: (context, state, _) =>
+                    _game.canOfferRewardedRelic || _adBusy
+                    ? Center(child: OutlinedButton.icon(
+                        onPressed: _adBusy ? null : _watchRelicAd,
+                        icon: const Icon(Icons.play_circle_outline),
+                        label: Text(_adBusy ? 'PREPARING VIDEO' :
+                            'WATCH AD · 5s WIND DANCE'),
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: _gold,
+                            backgroundColor: _navy)))
+                    : const SizedBox.shrink(),
+              ),
+            ),
           // Last in the Stack: accessible during pause, defeat, chapter
           // transitions and normal play. Debug-only, never on release builds.
           if (_enableTestTools)

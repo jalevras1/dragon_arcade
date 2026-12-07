@@ -12,6 +12,7 @@ import 'premium_projectile_fx.dart';
 import 'enemy_archetypes.dart';
 import 'enemy_formation_rules.dart';
 import 'combat_score.dart';
+import 'rewarded_relic_rules.dart';
 import 'enemy_combat_fx.dart';
 import 'boss_encounter_rules.dart';
 import 'swept_collision.dart';
@@ -296,6 +297,7 @@ class DragonLunaryvellGame extends FlameGame {
   int _shieldCharges = 0;
   int _spawnedThisWave = 0, _defeatedThisWave = 0;
   final CombatScore _combatScore = CombatScore();
+  final RewardedRelicRules _rewardedRelics = RewardedRelicRules();
   int get _score => _combatScore.total;
   int _wave = 1, _health = 3;
   bool _touching = false, _paused = false, _gameOver = false;
@@ -701,6 +703,28 @@ class DragonLunaryvellGame extends FlameGame {
     }
   }
 
+  bool get canOfferRewardedRelic => _paused && !_gameOver &&
+      !_campaignIntermission && !_campaignComplete && !_developerShowcase &&
+      _boss == null && !_bossVictoryPending && _hasteRemaining <= 0 &&
+      _rewardedRelics.eligible(_wave);
+
+  bool grantVerifiedRewardedRelic() {
+    if (!canOfferRewardedRelic || !_rewardedRelics.claim(_wave)) return false;
+    _collectPickup(RelicKind.haste);
+    // A smaller version of the ordinary seven-second pickup.
+    _hasteRemaining = RewardedRelicRules.rewardSeconds;
+    _publishHud(force: true);
+    return true;
+  }
+
+  void pauseForInterruption() {
+    releaseTouch();
+    if (!_gameOver && !_campaignComplete) {
+      _paused = true;
+      _publishHud(force: true);
+    }
+  }
+
   void togglePause() {
     if (_gameOver || _campaignIntermission || _campaignComplete) return;
     _paused = !_paused;
@@ -714,6 +738,7 @@ class DragonLunaryvellGame extends FlameGame {
     if (_developerPanelOpen || _paused || _gameOver || size.x <= 0 || size.y <= 0) return;
     final step = dt.clamp(0.0, .05).toDouble();
     _combatScore.tick(step);
+    _rewardedRelics.tick(step);
     if (_chapterFadeRemaining > 0) {
       _chapterFadeRemaining =
           math.max(0.0, _chapterFadeRemaining - step).toDouble();
@@ -1692,6 +1717,7 @@ class DragonLunaryvellGame extends FlameGame {
     _campaignIntermission = false;
     _campaignComplete = false;
     _combatScore.reset();
+    _rewardedRelics.reset();
     _wave = 1;
     _currentChapterScene = 0;
     _outgoingChapterScene = null;
