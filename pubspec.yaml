@@ -1,7 +1,7 @@
 name: dragon_lunaryvell
-description: DRAGON LUNARYVELL playable vertical-slice scaffold.
+description: DRAGON LUNARYVELL fantasy dragon arcade shooter.
 publish_to: none
-version: 0.1.0+35
+version: 0.9.0+36
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:

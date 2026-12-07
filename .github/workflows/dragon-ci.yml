@@ -57,8 +57,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android APK on request
-    if: github.event_name == 'workflow_dispatch'
+    name: Android release bundle and debug APK
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -78,6 +77,15 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      - name: Build unsigned Android release bundle
+        run: flutter build appbundle --release
+      - name: Upload unsigned release validation bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: dragon-play-unsigned-validation
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 7
+          if-no-files-found: error
       - name: Build installable debug APK
         run: flutter build apk --debug
       - name: Upload Android APK
