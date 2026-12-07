@@ -12,6 +12,21 @@ class BossShotVector {
 }
 
 class BossEncounterRules {
+  static const double bossRadius = 34;
+  static const double shieldFractureSeconds = .55;
+
+  /// A charge holds the launch point still so the advertised lanes cannot
+  /// slide away from the actual projectile trajectory before release.
+  static double flightDelta(double step, double chargeRemaining) =>
+      chargeRemaining > 0 ? 0 : step;
+
+  static bool mayStartCharge({required double introRemaining,
+    required double phasePulse, required double bossY}) =>
+      introRemaining <= 0 && phasePulse <= .25 && bossY > 0;
+
+  static bool shieldJustBroke(double before, double after) =>
+      before > 0 && after <= 0;
+
   static const names = <String>[
     'ECLIPSE GARGOYLE WARDEN',
     'ASHEN DRAKE COLOSSUS',

@@ -19,6 +19,81 @@ class BossEncounterFx {
   static Color hue(int wave) =>
       hues[BossEncounterRules.chapterForWave(wave)];
 
+  /// Hand-drawn 2D elemental sigils, shared by charge, impact and victory.
+  /// Geometry is bounded and never defines a collision or danger lane.
+  static Path elementalSigil(int wave, Offset center, double radius) {
+    final path = Path();
+    final r = radius.clamp(0.0, 100.0).toDouble();
+    Offset point(double a, double scale) => center +
+        Offset(math.cos(a), math.sin(a)) * (r * scale);
+    switch (BossEncounterRules.chapterForWave(wave)) {
+      case 0: // Crystal lattice.
+        for (var i = 0; i < 4; i++) {
+          final p = point(-math.pi / 2 + i * math.pi / 2, 1);
+          if (i == 0) { path.moveTo(p.dx, p.dy); }
+          else { path.lineTo(p.dx, p.dy); }
+        }
+        path.close();
+        break;
+      case 1: // Ember flame.
+        path.moveTo(center.dx, center.dy - r);
+        path.cubicTo(center.dx + r, center.dy - r * .15,
+            center.dx + r * .7, center.dy + r, center.dx, center.dy + r);
+        path.cubicTo(center.dx - r, center.dy + r * .5,
+            center.dx - r * .6, center.dy - r * .25, center.dx, center.dy - r);
+        path.close();
+        break;
+      case 2: // Moonveil crescent.
+        path.moveTo(center.dx + r * .55, center.dy - r);
+        path.quadraticBezierTo(center.dx - r * 1.5, center.dy,
+            center.dx + r * .55, center.dy + r);
+        path.quadraticBezierTo(center.dx - r * .45, center.dy,
+            center.dx + r * .55, center.dy - r);
+        path.close();
+        break;
+      case 3: // Six-armed frost seal.
+        for (var arm = 0; arm < 6; arm++) {
+          final a = arm * math.pi / 3;
+          final end = point(a, 1);
+          final joint = point(a, .65);
+          path.moveTo(center.dx, center.dy);
+          path.lineTo(end.dx, end.dy);
+          for (final side in <double>[-1, 1]) {
+            final branch = joint + Offset(math.cos(a + side * 2.35),
+                math.sin(a + side * 2.35)) * (r * .32);
+            path.moveTo(joint.dx, joint.dy);
+            path.lineTo(branch.dx, branch.dy);
+          }
+        }
+        break;
+      default: // Eclipse star.
+        for (var i = 0; i < 16; i++) {
+          final p = point(-math.pi / 2 + i * math.pi / 8, i.isEven ? 1 : .42);
+          if (i == 0) { path.moveTo(p.dx, p.dy); }
+          else { path.lineTo(p.dx, p.dy); }
+        }
+        path.close();
+    }
+    return path;
+  }
+
+  static double defeatSpriteOpacity(double progress) =>
+      math.pow((1 - progress / .27).clamp(0.0, 1.0), 2).toDouble();
+
+  static void drawDamageReaction(Canvas canvas, Offset center, {
+    required int wave, required double pulse,
+  }) {
+    final strength = (pulse / .28).clamp(0.0, 1.0).toDouble();
+    if (strength == 0) return;
+    final tint = hue(wave);
+    for (final side in <double>[-1, 1]) {
+      final p = center + Offset(side * (38 + (1 - strength) * 15), -5);
+      canvas.drawPath(elementalSigil(wave, p, 7 + (1 - strength) * 4),
+          Paint()..color = tint.withValues(alpha: strength * .7)
+            ..style = PaintingStyle.stroke..strokeWidth = 1.5);
+    }
+  }
+
   /// Painted 2D arena framing during encounters. Designed to sit behind
   /// creatures and projectiles: the central dodge lanes remain unobstructed.
   /// No particle lists, image loads, blur or strobing are required.
@@ -77,6 +152,10 @@ class BossEncounterFx {
     final fade = (1 - t).clamp(0.0, 1.0).toDouble();
     final tint = hue(wave);
     final radius = 22 + t * 116;
+    // The defeated guardian's own element blossoms into a compact seal.
+    final seal = elementalSigil(wave, center, 18 + t * 56);
+    canvas.drawPath(seal, Paint()..color = tint.withValues(alpha: fade * .82)
+      ..style = PaintingStyle.stroke..strokeWidth = 2.2);
     canvas.drawCircle(center, radius,
         Paint()..color = tint.withValues(alpha: fade * .61)
           ..style = PaintingStyle.stroke..strokeWidth = 2.4 * fade + .7);
@@ -255,25 +334,26 @@ class BossEncounterFx {
     if (shots.isEmpty) return;
     final tint = hue(wave);
     final reveal = chargeProgress.clamp(0.0, 1.0).toDouble();
-    final pulse = (.58 + .19 * math.sin(seconds * 17)) * reveal;
-    final origin = Offset(bossCenter.dx, bossCenter.dy + 37);
+    final pulse = .38 + .56 * reveal;
+    final origin = Offset(bossCenter.dx,
+        bossCenter.dy + BossEncounterRules.bossRadius);
     for (final shot in shots) {
       final vx = shot.vx;
       final vy = shot.vy;
       final length = math.max(1.0, math.sqrt(vx * vx + vy * vy));
       final from = Offset(origin.dx + shot.sourceDx, origin.dy);
-      final travel = 72 + reveal * 82;
+      final travel = 120 + reveal * 110;
       final to = Offset(from.dx + vx / length * travel,
           from.dy + vy / length * travel);
       canvas.drawLine(
           from,
           to,
           Paint()
-            ..color = tint.withValues(alpha: pulse * .21)
+            ..color = tint.withValues(alpha: pulse * .26)
             ..strokeWidth = 5.6
             ..strokeCap = StrokeCap.round);
       canvas.drawLine(from, to,
-          Paint()..color = const Color(0xFFFFF0CD).withValues(alpha: pulse * .62)
+          Paint()..color = const Color(0xFFFFF0CD).withValues(alpha: pulse * .78)
             ..strokeWidth = 1.1..strokeCap = StrokeCap.round);
       canvas.drawCircle(to, 2.2,
           Paint()..color = tint.withValues(alpha: pulse * .75));
@@ -291,6 +371,36 @@ class BossEncounterFx {
           ..strokeWidth = 1.7);
     canvas.drawCircle(origin, 3.5 + reveal * 2,
         Paint()..color = Colors.white.withValues(alpha: .60 * reveal));
+    canvas.drawPath(elementalSigil(wave, origin, 12 + reveal * 9),
+        Paint()..color = tint.withValues(alpha: pulse * .72)
+          ..strokeWidth = 1.5..style = PaintingStyle.stroke);
+  }
+
+  /// Local, bounded 2D crystal fragments signal that the overshield is gone.
+  /// No collision, screen shake, particles or full-screen flash are added.
+  static void drawShieldFracture(Canvas canvas, Offset center, {
+    required int wave, required double progress,
+  }) {
+    final t = progress.clamp(0.0, 1.0).toDouble();
+    final fade = 1 - t;
+    final color = hue(wave);
+    for (var i = 0; i < 12; i++) {
+      final angle = i * math.pi / 6 + (i.isEven ? .14 : -.14) * t;
+      final r = 48 + t * (22 + (i % 3) * 8);
+      final radial = Offset(math.cos(angle), math.sin(angle));
+      final tangent = Offset(-radial.dy, radial.dx);
+      final p = center + radial * r;
+      final shard = Path()
+        ..moveTo(p.dx + radial.dx * 8, p.dy + radial.dy * 8)
+        ..lineTo(p.dx + tangent.dx * 3, p.dy + tangent.dy * 3)
+        ..lineTo(p.dx - radial.dx * 5, p.dy - radial.dy * 5)
+        ..lineTo(p.dx - tangent.dx * 3, p.dy - tangent.dy * 3)
+        ..close();
+      canvas.drawPath(shard, Paint()..color = color.withValues(alpha: fade * .68));
+      canvas.drawPath(shard, Paint()
+        ..color = const Color(0xFFFFF3D4).withValues(alpha: fade * .76)
+        ..style = PaintingStyle.stroke..strokeWidth = 1.1);
+    }
   }
 
   /// A small reusable ceremonial title card: entry, phase transition, reward.

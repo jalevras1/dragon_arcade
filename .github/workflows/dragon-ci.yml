@@ -35,6 +35,8 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Run tests
         run: flutter test --reporter compact
+      - name: Test developer navigation
+        run: flutter test --dart-define=DL_DEV_TOOLS=true test/widget_test.dart --reporter compact
       - name: Build release web game
         run: flutter build web --release
       - name: Upload browser game
@@ -44,10 +46,18 @@ jobs:
           path: build/web/
           retention-days: 7
           if-no-files-found: error
+      - name: Build developer web preview
+        run: flutter build web --release --dart-define=DL_DEV_TOOLS=true
+      - name: Upload developer browser game
+        uses: actions/upload-artifact@v7
+        with:
+          name: dragon-web-dev
+          path: build/web/
+          retention-days: 7
+          if-no-files-found: error
 
   android:
-    name: Android APK on request
-    if: github.event_name == 'workflow_dispatch'
+    name: Android release bundle and debug APK
     needs: quality
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -67,6 +77,15 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      - name: Build unsigned Android release bundle
+        run: flutter build appbundle --release
+      - name: Upload unsigned release validation bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: dragon-play-unsigned-validation
+          path: build/app/outputs/bundle/release/app-release.aab
+          retention-days: 7
+          if-no-files-found: error
       - name: Build installable debug APK
         run: flutter build apk --debug
       - name: Upload Android APK

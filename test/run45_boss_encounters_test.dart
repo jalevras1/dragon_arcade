@@ -85,6 +85,69 @@ void main() {
     }
   });
 
+  test('boss windup locks flight and does not overlap cinematic callouts', () {
+    expect(BossEncounterRules.flightDelta(.016, .4), 0);
+    expect(BossEncounterRules.flightDelta(.016, 0), .016);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: .1, phasePulse: 0, bossY: 150), isFalse);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: 0, phasePulse: .26, bossY: 150), isFalse);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: 0, phasePulse: 0, bossY: -1), isFalse);
+    expect(BossEncounterRules.mayStartCharge(
+        introRemaining: 0, phasePulse: .25, bossY: 150), isTrue);
+  });
+
+  test('shield fracture is triggered exactly at depletion', () {
+    expect(BossEncounterRules.shieldJustBroke(3, 1), isFalse);
+    expect(BossEncounterRules.shieldJustBroke(1, 0), isTrue);
+    expect(BossEncounterRules.shieldJustBroke(0, 0), isFalse);
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final wave in waves) {
+      for (final progress in <double>[-1, 0, .5, 1, 2]) {
+        BossEncounterFx.drawShieldFracture(canvas, const Offset(180, 150),
+            wave: wave, progress: progress);
+      }
+    }
+    recorder.endRecording().dispose();
+  });
+
+  test('five elemental seals are geometrically distinct and bounded', () {
+    final signatures = <String>{};
+    for (final wave in waves) {
+      final path = BossEncounterFx.elementalSigil(wave, const Offset(100, 100), 20);
+      final bounds = path.getBounds();
+      expect(bounds.left, greaterThanOrEqualTo(70));
+      expect(bounds.right, lessThanOrEqualTo(130));
+      expect(bounds.top, greaterThanOrEqualTo(70));
+      expect(bounds.bottom, lessThanOrEqualTo(130));
+      signatures.add(path.computeMetrics().map((m) =>
+          m.length.toStringAsFixed(2)).join(','));
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      for (final progress in <double>[0, .1, .5, 1]) {
+        BossEncounterFx.drawDamageReaction(canvas, const Offset(100, 100),
+            wave: wave, pulse: progress * .28);
+        BossEncounterFx.drawVictory(canvas, const Offset(100, 100),
+            wave: wave, progress: progress);
+      }
+      recorder.endRecording().dispose();
+    }
+    expect(signatures.length, 5);
+  });
+
+  test('defeated art fades monotonically and disappears before victory ends', () {
+    expect(BossEncounterFx.defeatSpriteOpacity(0), 1);
+    expect(BossEncounterFx.defeatSpriteOpacity(.1), lessThan(1));
+    expect(BossEncounterFx.defeatSpriteOpacity(.27), 0);
+    expect(BossEncounterFx.defeatSpriteOpacity(1), 0);
+    for (var i = 0; i < 100; i++) {
+      expect(BossEncounterFx.defeatSpriteOpacity((i + 1) / 100),
+          lessThanOrEqualTo(BossEncounterFx.defeatSpriteOpacity(i / 100)));
+    }
+  });
+
   test('boss aura, health/shield HUD and warnings paint without layers', () {
     final recorder = PictureRecorder();
     final canvas = Canvas(recorder);

@@ -3,12 +3,16 @@ import 'dart:math' as math;
 
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
+import 'celestial_opening_sequence.dart';
+import 'campaign_progress_ribbon.dart';
+import 'moonlight_atelier.dart';
 
 import '../game/dragon_lunaryvell_game.dart';
 import '../game/dragon_profile.dart';
 import '../game/campaign_story.dart';
 import '../game/run47_cinematic_story.dart';
 import '../game/run47_audio.dart';
+import '../game/rewarded_ads.dart';
 
 const _navy = Color(0xFF050817);
 const _blue = Color(0xFF65D9FF);
@@ -31,6 +35,7 @@ class _DragonShellState extends State<DragonShell> {
   bool _playing = false;
   bool _campaign = false;
   int _session = 0;
+  bool _opening = true;
 
   void _beginArcade() => setState(() {
     _campaign = false;
@@ -78,7 +83,13 @@ class _DragonShellState extends State<DragonShell> {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
-          child: _playing
+          child: _opening && !_playing
+              ? CelestialOpeningSequence(
+                  onFinished: () {
+                    if (mounted) setState(() => _opening = false);
+                  },
+                )
+              : _playing
               ? _GameScreen(
                   key: ValueKey(_session),
                   dragon: _selected,
@@ -200,6 +211,39 @@ class _TitleScreen extends StatelessWidget {
                                 'Created for portrait touch-screen play.'),
                             label: 'ABOUT THE GAME',
                           ),
+                          _CelestialMenuLink(
+                            onPressed: () => _info(context, 'PRIVACY',
+                                'This game does not require an account. Optional '
+                                'rewarded ads, when enabled, use Google Mobile Ads '
+                                'and may process device identifiers, ad interactions '
+                                'and diagnostic data. Ads are voluntary. Use Ad '
+                                'Privacy Options to review available choices. '
+                                'See the public privacy policy in the Play listing.'),
+                            label: 'PRIVACY',
+                          ),
+                          if (RewardedAds.instance.enabled)
+                            _CelestialMenuLink(
+                              onPressed: () => RewardedAds.instance.privacyOptions(),
+                              label: 'AD PRIVACY OPTIONS',
+                            ),
+                          if (_enableTestTools)
+                            _CelestialMenuLink(
+                              onPressed: () => showModalBottomSheet<void>(
+                                context: context, isScrollControlled: true,
+                                backgroundColor: _navy,
+                                builder: (_) => MoonlightAtelier(dragon: selected),
+                              ),
+                              label: 'ATELIER · COSMETIC PREVIEW',
+                            ),
+                          if (_enableTestTools)
+                            _CelestialMenuButton(
+                              label: 'DEV · QUICK TESTS',
+                              icon: Icons.science_outlined,
+                              tone: _MenuTone.quiet,
+                              height: 44,
+                              onPressed: () => _titleDeveloperPanel(
+                                context, onPlay: onPlay),
+                            ),
                         ],
                       ),
                     ),
@@ -216,9 +260,12 @@ class _TitleScreen extends StatelessWidget {
 /// play, optional phone/browser narration and an always-visible skip route.
 class _CinematicStoryScene extends StatefulWidget {
   const _CinematicStoryScene({super.key, required this.beats,
-      required this.onComplete, required this.onExit});
+      required this.onComplete, required this.onExit,
+      this.wave = 1, this.completed = false});
   final List<StoryBeat> beats;
   final VoidCallback onComplete, onExit;
+  final int wave;
+  final bool completed;
 
   @override
   State<_CinematicStoryScene> createState() => _CinematicStorySceneState();
@@ -422,6 +469,11 @@ class _CinematicStorySceneState extends State<_CinematicStoryScene> {
                     side: BorderSide(color: glow.withValues(alpha: .55))),
                   icon: const Icon(Icons.replay, size: 19)),
             ]),
+            if (MediaQuery.sizeOf(context).height >= 520) ...[
+              const SizedBox(height: 8),
+              CampaignProgressRibbon(progress: CampaignProgress(widget.wave,
+                  completed: widget.completed)),
+            ],
             // Strong, brief title. Gameplay begins from the existing skip
             // route; no unskippable lore or extra loading screen.
             if (beat.heading.startsWith('PROLOGUE'))
@@ -503,10 +555,11 @@ class _CinematicStorySceneState extends State<_CinematicStoryScene> {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.auto_awesome, size: 13, color: glow),
                       const SizedBox(width: 7),
-                      Text(beat.speaker.toUpperCase(),
+                      Flexible(child: Text(beat.speaker.toUpperCase(),
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: Color(0xFFFFE5B8),
                           fontSize: 12.5, fontWeight: FontWeight.w900,
-                          letterSpacing: 1.65)),
+                          letterSpacing: 1.65))),
                     ]),
                   )),
                   const SizedBox(height: 12),
@@ -552,7 +605,8 @@ class _CinematicStorySceneState extends State<_CinematicStoryScene> {
                       },
                       icon: const Icon(Icons.arrow_forward, size: 17),
                       label: Text(_index == widget.beats.length - 1
-                          ? 'TAKE FLIGHT' : 'NEXT'),
+                          ? (widget.completed ? 'RETURN HOME' : 'TAKE FLIGHT')
+                          : 'NEXT'),
                       style: FilledButton.styleFrom(
                         foregroundColor: const Color(0xFF1B1630),
                         backgroundColor: _gold,
@@ -663,19 +717,47 @@ class _GameScreen extends StatefulWidget {
   State<_GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<_GameScreen> {
+class _GameScreenState extends State<_GameScreen> with WidgetsBindingObserver {
   late final DragonLunaryvellGame _game;
+  bool _adBusy = false;
+
+  Future<void> _watchRelicAd() async {
+    if (_adBusy || !_game.canOfferRewardedRelic) return;
+    setState(() => _adBusy = true);
+    Run47Audio.instance.stop();
+    final earned = await RewardedAds.instance.watch();
+    if (!mounted) return;
+    final granted = earned && _game.grantVerifiedRewardedRelic();
+    setState(() => _adBusy = false);
+    Run47Audio.instance.start();
+    if (!granted && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('No relic awarded. You can continue playing.')));
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _game = DragonLunaryvellGame(
       dragon: widget.dragon, campaignMode: widget.campaignMode);
     Run47Audio.instance.start();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _game.pauseForInterruption();
+      Run47Audio.instance.stop();
+    } else if (!_adBusy) {
+      Run47Audio.instance.start();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     Run47Audio.instance.stop();
     super.dispose();
   }
@@ -719,7 +801,11 @@ class _GameScreenState extends State<_GameScreen> {
             child: ValueListenableBuilder<DragonHudState>(
               valueListenable: _game.hud,
               builder: (context, state, _) => Row(children: [
-                Expanded(child: _HudPill('SCORE', '${state.score}')),
+                Expanded(child: _HudPill(
+                    state.perfectBonus > 0 ? '+${state.perfectBonus}' :
+                    state.comboMultiplier > 1 ? '×${state.comboMultiplier}' : 'SCORE',
+                    '${state.score}', highlighted: state.perfectBonus > 0 ||
+                        state.comboMultiplier > 1)),
                 const SizedBox(width: 5),
                 Expanded(child: _HudPill(
                     state.campaignMode ? 'STORY' : 'WAVE',
@@ -768,13 +854,13 @@ class _GameScreenState extends State<_GameScreen> {
                 IconButton.filledTonal(
                   tooltip: state.paused ? 'Resume' : 'Pause',
                   icon: Icon(state.paused ? Icons.play_arrow : Icons.pause),
-                  onPressed: _game.togglePause,
+                  onPressed: _adBusy ? null : _game.togglePause,
                 ),
                 const SizedBox(width: 5),
                 IconButton.filledTonal(
                   tooltip: 'Return to title',
                   icon: const Icon(Icons.home_outlined),
-                  onPressed: widget.onMenu,
+                  onPressed: _adBusy ? null : widget.onMenu,
                 ),
               ]),
             ),
@@ -852,6 +938,7 @@ class _GameScreenState extends State<_GameScreen> {
                 }
                 return _CinematicStoryScene(
                   key: ValueKey('run47_${state.wave}_${state.campaignComplete}'),
+                  wave: state.wave, completed: state.campaignComplete,
                   beats: Run47Story.forWave(state.wave,
                       completed: state.campaignComplete),
                   onComplete: state.campaignComplete
@@ -861,6 +948,24 @@ class _GameScreenState extends State<_GameScreen> {
               },
             ),
           ),
+          if (RewardedAds.instance.enabled)
+            Positioned(
+              left: 20, right: 20, top: 118,
+              child: ValueListenableBuilder<DragonHudState>(
+                valueListenable: _game.hud,
+                builder: (context, state, _) =>
+                    _game.canOfferRewardedRelic || _adBusy
+                    ? Center(child: OutlinedButton.icon(
+                        onPressed: _adBusy ? null : _watchRelicAd,
+                        icon: const Icon(Icons.play_circle_outline),
+                        label: Text(_adBusy ? 'PREPARING VIDEO' :
+                            'WATCH AD · 5s WIND DANCE'),
+                        style: OutlinedButton.styleFrom(
+                            foregroundColor: _gold,
+                            backgroundColor: _navy)))
+                    : const SizedBox.shrink(),
+              ),
+            ),
           // Last in the Stack: accessible during pause, defeat, chapter
           // transitions and normal play. Debug-only, never on release builds.
           if (_enableTestTools)
@@ -1307,9 +1412,10 @@ class _SpecialAbilityButton extends StatelessWidget {
 }
 
 class _HudPill extends StatelessWidget {
-  const _HudPill(this.label, this.value);
+  const _HudPill(this.label, this.value, {this.highlighted = false});
   final String label;
   final String value;
+  final bool highlighted;
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
@@ -1329,9 +1435,9 @@ class _HudPill extends StatelessWidget {
                 style: const TextStyle(color: _blue, fontSize: 8,
                     fontWeight: FontWeight.w600, letterSpacing: .2))),
               const SizedBox(width: 4),
-              Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 14,
-                      fontWeight: FontWeight.bold)),
+              Flexible(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: highlighted ? _gold : Colors.white,
+                      fontSize: 14, fontWeight: FontWeight.bold))),
             ]),
           ),
         ),
@@ -1400,7 +1506,82 @@ void _info(BuildContext context, String title, String message) {
   );
 }
 
-enum _DevDestination { title, arcade, campaign, dragons, howToPlay, about }
+enum _TitleDevAction { opening, flight }
+
+/// A repeatable preview route that does not recreate the DragonShell or its
+/// running Flame game. The normal startup reveal uses this same widget.
+Future<void> _showOpeningPreview(BuildContext context) {
+  if (!_enableTestTools) return Future<void>.value();
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierColor: const Color(0xFF050817),
+    transitionDuration: Duration.zero,
+    pageBuilder: (previewContext, _, __) => CelestialOpeningSequence(
+      onFinished: () {
+        if (previewContext.mounted) Navigator.of(previewContext).pop();
+      },
+    ),
+  );
+}
+
+/// Title-screen entry point for smoke tests without restarting the web app.
+/// In-flight controls continue to live in the existing DEV hub.
+Future<void> _titleDeveloperPanel(BuildContext context, {
+  required VoidCallback onPlay,
+}) async {
+  if (!_enableTestTools) return;
+  final action = await showModalBottomSheet<_TitleDevAction>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: const Color(0xFF0D1932),
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('LUNARYVELL · QUICK TESTS',
+              style: TextStyle(color: _gold, fontSize: 17,
+                  fontWeight: FontWeight.w900)),
+          const SizedBox(height: 8),
+          const Text('Replay the opening or enter the existing in-flight DEV '
+              'hub for waves, bosses, enemies, dragon powers and effects.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 12),
+          ListTile(
+            leading: const Icon(Icons.movie_outlined, color: _gold),
+            title: const Text('PREVIEW OPENING',
+                style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Return here without restarting',
+                style: TextStyle(color: Colors.white60)),
+            onTap: () => Navigator.pop(sheetContext, _TitleDevAction.opening),
+          ),
+          ListTile(
+            leading: const Icon(Icons.tune, color: _blue),
+            title: const Text('ENTER FLIGHT TEST HUB',
+                style: TextStyle(color: Colors.white)),
+            subtitle: const Text('Jump directly to any wave or boss',
+                style: TextStyle(color: Colors.white60)),
+            onTap: () => Navigator.pop(sheetContext, _TitleDevAction.flight),
+          ),
+        ]),
+      ),
+    ),
+  );
+  if (!context.mounted) return;
+  switch (action) {
+    case _TitleDevAction.opening:
+      await _showOpeningPreview(context);
+      return;
+    case _TitleDevAction.flight:
+      onPlay();
+      return;
+    case null:
+      return;
+  }
+}
+
+enum _DevDestination { opening, title, arcade, campaign, dragons, howToPlay, about }
 
 /// Developer-only quick navigation and deterministic smoke tests. The sheet
 /// freezes combat but never changes the user's saved assets or game rules.
@@ -1504,6 +1685,8 @@ Future<void> _developerPanel(
                   section('GO TO ANY MENU',
                       'Leave this sheet and open the exact screen you need.'),
                   Wrap(spacing: 7, runSpacing: 5, children: [
+                    navButton(Icons.movie_outlined, 'REPLAY OPENING',
+                        _DevDestination.opening),
                     navButton(Icons.home_outlined, 'TITLE MENU',
                         _DevDestination.title),
                     navButton(Icons.play_arrow, 'ARCADE',
@@ -1638,6 +1821,16 @@ Future<void> _developerPanel(
   }
   if (!context.mounted) return;
   switch (destination) {
+    case _DevDestination.opening:
+      // Pause Flame only for the repeatable preview, then resume the exact
+      // same game session with its wave, health and boosts intact.
+      game.developerSetPanelOpen(true);
+      try {
+        await _showOpeningPreview(context);
+      } finally {
+        game.developerSetPanelOpen(false);
+      }
+      return;
     case _DevDestination.title:
       onMenu();
       return;
