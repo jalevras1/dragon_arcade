@@ -5,6 +5,7 @@ import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'celestial_opening_sequence.dart';
 import 'campaign_progress_ribbon.dart';
+import 'moonlight_atelier.dart';
 
 import '../game/dragon_lunaryvell_game.dart';
 import '../game/dragon_profile.dart';
@@ -224,6 +225,15 @@ class _TitleScreen extends StatelessWidget {
                             _CelestialMenuLink(
                               onPressed: () => RewardedAds.instance.privacyOptions(),
                               label: 'AD PRIVACY OPTIONS',
+                            ),
+                          if (_enableTestTools)
+                            _CelestialMenuLink(
+                              onPressed: () => showModalBottomSheet<void>(
+                                context: context, isScrollControlled: true,
+                                backgroundColor: _navy,
+                                builder: (_) => MoonlightAtelier(dragon: selected),
+                              ),
+                              label: 'ATELIER · COSMETIC PREVIEW',
                             ),
                           if (_enableTestTools)
                             _CelestialMenuButton(
