@@ -210,6 +210,16 @@ class _TitleScreen extends StatelessWidget {
                                 'Created for portrait touch-screen play.'),
                             label: 'ABOUT THE GAME',
                           ),
+                          _CelestialMenuLink(
+                            onPressed: () => _info(context, 'PRIVACY',
+                                'This game does not require an account. Optional '
+                                'rewarded ads, when enabled, use Google Mobile Ads '
+                                'and may process device identifiers, ad interactions '
+                                'and diagnostic data. Ads are voluntary. Use Ad '
+                                'Privacy Options to review available choices. '
+                                'See the public privacy policy in the Play listing.'),
+                            label: 'PRIVACY',
+                          ),
                           if (RewardedAds.instance.enabled)
                             _CelestialMenuLink(
                               onPressed: () => RewardedAds.instance.privacyOptions(),
@@ -704,10 +714,12 @@ class _GameScreenState extends State<_GameScreen> with WidgetsBindingObserver {
   Future<void> _watchRelicAd() async {
     if (_adBusy || !_game.canOfferRewardedRelic) return;
     setState(() => _adBusy = true);
+    Run47Audio.instance.stop();
     final earned = await RewardedAds.instance.watch();
     if (!mounted) return;
     final granted = earned && _game.grantVerifiedRewardedRelic();
     setState(() => _adBusy = false);
+    Run47Audio.instance.start();
     if (!granted && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('No relic awarded. You can continue playing.')));
